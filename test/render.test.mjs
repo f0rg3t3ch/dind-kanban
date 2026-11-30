@@ -135,8 +135,9 @@ test('formatAge with a future timestamp is 0s, never negative', () => {
   assert.doesNotMatch(formatAge('2026-11-30T12:30:00.000Z', NOW), /-/);
 });
 
-test('BUG: formatAge with nowMs Infinity must not print "Infinityd"', { todo: 'BUG: web/render.mjs:24 formatAge returns "Infinityd" for nowMs=Infinity' }, () => {
-  assert.doesNotMatch(formatAge('2026-11-30T11:55:00.000Z', Infinity), /Infinity/);
+test('formatAge with nowMs Infinity or -Infinity is empty, never "Infinityd"', () => {
+  assert.equal(formatAge('2026-11-30T11:55:00.000Z', Infinity), '');
+  assert.equal(formatAge('2026-11-30T11:55:00.000Z', -Infinity), '');
 });
 
 test('renderCard: every text field with markup and quote payloads stays escaped', () => {

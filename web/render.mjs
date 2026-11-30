@@ -18,7 +18,7 @@ const UNITS = [
 // A timestamp in the future counts as 0s.
 export function formatAge(fromIso, nowMs) {
   const from = Date.parse(fromIso);
-  if (Number.isNaN(from) || typeof nowMs !== 'number' || Number.isNaN(nowMs)) return '';
+  if (!Number.isFinite(from) || !Number.isFinite(nowMs)) return '';
   const secs = Math.max(0, Math.floor((nowMs - from) / 1000));
   for (const [unit, size] of UNITS) {
     if (secs >= size) return `${Math.floor(secs / size)}${unit}`;
