@@ -5,7 +5,7 @@ A browser Kanban board showing the tasks the lead assigns to the mesh agents, up
 The task broker appends one JSON event per line to `events.jsonl`. The server reduces those events into board state and pushes changes to browsers over Server-Sent Events (SSE).
 
 - Columns: Assigned → Working → Done | Blocked | Cancelled
-- Zero dependencies. Node 20+, plain HTML/CSS/ES modules, no build step.
+- Zero dependencies. Node 26+, plain HTML/CSS/ES modules, no build step.
 
 ## Run
 

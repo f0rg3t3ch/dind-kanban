@@ -4,7 +4,7 @@
   "private": true,
   "description": "Live Kanban board of the tasks the lead hands to mesh agents",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=26" },
   "scripts": {
     "start": "node bin/kanban.mjs",
     "demo": "node scripts/demo.mjs",
