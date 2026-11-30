@@ -119,7 +119,7 @@ export function renderNetwork(state, nowMs) {
     const g = edgeGroup(from, agent, tasks, now);
     const down = curve(a, b, 1);
     const up = curve(b, a, 1);
-    const flags = (on) => (on ? ' data-active' : '');
+    const flags = (on) => (on ? ' data-active="true"' : ' data-active="false"');
     edges.push(
       `<path class="edge" data-dir="down" data-from="${esc(from)}" data-to="${esc(agent)}"${flags(g.down)} fill="none" stroke="url(#net-grad-down)" d="${down.d}"/>`,
       `<path class="edge" data-dir="up" data-from="${esc(agent)}" data-to="${esc(from)}"${flags(g.up)} fill="none" stroke="url(#net-grad-up)" d="${up.d}"/>`,

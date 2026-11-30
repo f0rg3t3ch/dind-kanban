@@ -15,7 +15,7 @@ const paths = (svg) => [...svg.matchAll(/<path class="edge"([^>]*)\/>/g)].map((m
     dir: attr('data-dir'),
     from: attr('data-from'),
     to: attr('data-to'),
-    active: /(^|\s)data-active(\s|$)/.test(m[1]),
+    active: /(^|\s)data-active="true"(\s|$)/.test(m[1]),
     raw: m[1],
   };
 });
@@ -63,6 +63,8 @@ test('a working task makes the lead->agent edge active and the reverse edge inac
   const svg = renderNetwork({ tasks: { t1: task('t1', { column: 'working' }) }, agents: { a1: { taskId: 't1' } } }, NOW);
   assert.equal(find(svg, 'down', 'lead', 'a1').active, true);
   assert.equal(find(svg, 'up', 'a1', 'lead').active, false);
+  assert.match(find(svg, 'up', 'a1', 'lead').raw, /data-active="false"/);
+  assert.match(find(svg, 'down', 'lead', 'a1').raw, /data-active="true"/);
   assert.match(find(svg, 'down', 'lead', 'a1').raw, /stroke="url\(#net-grad-down\)"/);
   assert.match(find(svg, 'up', 'a1', 'lead').raw, /stroke="url\(#net-grad-up\)"/);
   const n = nodes(svg).find((x) => x.name === 'a1');
