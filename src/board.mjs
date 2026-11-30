@@ -60,15 +60,22 @@ function transition(state, task, patch, ts, freeAgent) {
 }
 
 const NOOP = (state) => ({ state, task: null });
+const TERMINAL = new Set(['done', 'blocked', 'cancelled']);
 
 export function applyEvent(state, event) {
   const board = sanitizeBoard(state);
   if (!isObject(event) || typeof event.type !== 'string') return NOOP(board);
   const ts = typeof event.ts === 'string' ? event.ts : null;
-  const data = event.task !== undefined ? event.task : event;
+
+  // Terminal tasks (done, blocked, cancelled) take no further events.
+  if (event.type !== 'assigned' && isKey(event.id) && hasOwn(board.tasks, event.id)
+      && TERMINAL.has(board.tasks[event.id].column)) {
+    return NOOP(board);
+  }
 
   switch (event.type) {
     case 'assigned': {
+      const data = event.task;
       if (!isObject(data) || !isKey(data.id) || !isKey(data.agent)) return NOOP(board);
       if (hasOwn(board.tasks, data.id)) return NOOP(board); // duplicate assigned: ignore
       const task = taskFromBroker(data, ts);
