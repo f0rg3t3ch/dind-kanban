@@ -218,7 +218,6 @@ test('fuzz: readOpenTasks keeps the check value unchanged when it copies one, an
 });
 
 test('readOpenTasks drops a non-string check, so only strings reach the event',
-  { todo: 'BUG: src/source.mjs:70-71 copies a non-string check (number, null, object, array, boolean) into the record' },
   () => {
     const { dir, expected } = writeRecords(31337);
     for (const ev of readOpenTasks(dir)) {
@@ -231,7 +230,6 @@ test('readOpenTasks drops a non-string check, so only strings reach the event',
   });
 
 test('readOpenTasks never returns a token, even one nested inside check',
-  { todo: 'BUG: src/source.mjs:70-71 copies an object check whole, so a token inside it leaves readOpenTasks' },
   () => {
     const dir = mkdtempSync(join(tmpdir(), 'check-fuzz-'));
     dirs.push(dir);
