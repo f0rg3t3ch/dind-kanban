@@ -339,26 +339,26 @@ test('a new task starts with null status, result, open, error', () => {
   for (const key of ['status', 'result', 'open', 'error']) assert.equal(task[key], null, key);
 });
 
-test('BUG probe: an assigned event with no task object is ignored', { todo: 'BUG: src/board.mjs:68 assigned falls back to the event itself when task is missing' }, () => {
+test('an assigned event with no task object is ignored', () => {
   const r = applyEvent(emptyBoard(), { ts: T0, type: 'assigned', id: 'flat', agent: 'alpha' });
   assert.equal(r.task, null);
   assert.deepEqual(r.state.tasks, {});
 });
 
-test('BUG probe: a late started does not move a done task back to working', { todo: 'BUG: src/board.mjs:84 started is accepted after finished and regresses done to working' }, () => {
-  const { task } = run([
+test('a late started does not move a done task back to working', () => {
+  const { state } = run([
     assigned(T0),
     { ts: T1, type: 'finished', id: 't1', agent: 'alpha', status: 'done' },
     { ts: T2, type: 'started', id: 't1', agent: 'alpha' },
   ]);
-  assert.equal(task.column, 'done');
+  assert.equal(state.tasks.t1.column, 'done');
 });
 
-test('BUG probe: a late cancelled does not overwrite a done task', { todo: 'BUG: src/board.mjs:108 cancelled is accepted after finished and overwrites done' }, () => {
-  const { task } = run([
+test('a late cancelled does not overwrite a done task', () => {
+  const { state } = run([
     assigned(T0),
     { ts: T1, type: 'finished', id: 't1', agent: 'alpha', status: 'done' },
     { ts: T2, type: 'cancelled', id: 't1', agent: 'alpha' },
   ]);
-  assert.equal(task.column, 'done');
+  assert.equal(state.tasks.t1.column, 'done');
 });
