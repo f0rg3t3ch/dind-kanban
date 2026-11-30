@@ -1,6 +1,7 @@
 // Browser client: loads the board over SSE, renders it, and animates cards live.
 // All markup comes from render.mjs, which escapes every value. Task text is never assigned raw.
 import { renderCard, renderAgent, columnOf, formatAge } from './render.mjs';
+import { renderNetwork } from './network.mjs';
 
 const MOVE_MS = 400;
 const FLASH_MS = 1000;
@@ -15,6 +16,7 @@ let state = { tasks: {}, agents: {} };
 
 const conn = document.getElementById('conn');
 const agentsEl = document.getElementById('agents');
+const netWrap = document.querySelector('#network .net-wrap');
 const cols = new Map();
 for (const colEl of document.querySelectorAll('#board section.column[data-column]')) {
   cols.set(colEl.dataset.column, colEl);
@@ -52,6 +54,10 @@ function renderAgents() {
     .join('');
 }
 
+function renderNetworkView() {
+  netWrap.innerHTML = renderNetwork(state, Date.now());
+}
+
 function updateTitle() {
   document.title = `Mesh Kanban (${columnOf(state, 'working').length} working)`;
 }
@@ -67,6 +73,7 @@ function renderAll() {
   refreshCounts();
   renderAgents();
   updateTitle();
+  renderNetworkView();
 }
 
 function findCard(id) {
@@ -149,6 +156,7 @@ function applyTask(data) {
   const task = data.task;
   if (!isObject(task) || typeof task.id !== 'string') {
     renderAgents();
+    renderNetworkView();
     return;
   }
 
@@ -169,6 +177,7 @@ function applyTask(data) {
   refreshCounts();
   renderAgents();
   updateTitle();
+  renderNetworkView();
 }
 
 function updateAges() {
@@ -176,6 +185,7 @@ function updateAges() {
   for (const el of document.querySelectorAll('#board .card .age')) {
     el.textContent = formatAge(el.getAttribute('datetime'), now);
   }
+  renderNetworkView();
 }
 
 let es = null;
