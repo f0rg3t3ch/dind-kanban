@@ -140,18 +140,23 @@ test('a freed agent can take a new task', () => {
   assert.deepEqual(state.agents.alpha, { taskId: 't2' });
 });
 
-test('token, check, context and unknown fields never reach state', () => {
+test('token, context and unknown fields never reach state', () => {
   const { state } = applyEvent(emptyBoard(), assigned(T0, { unknownField: 'XYZ' }));
   const json = JSON.stringify(state);
   assert.ok(!json.includes('SECRET-TOKEN'));
   assert.ok(!json.includes('SECRET-CONTEXT'));
-  assert.ok(!json.includes('npm test'));
   assert.ok(!json.includes('XYZ'));
   assert.ok(!json.includes('out_of_scope'));
   assert.ok(!json.includes('"token"'));
+  assert.equal(state.tasks.t1.check, 'npm test');
   const allowed = new Set(['id', 'agent', 'role', 'repo', 'goal', 'files', 'from', 'fromTask',
-    'column', 'status', 'result', 'open', 'error', 'createdAt', 'updatedAt', 'history']);
+    'check', 'column', 'status', 'result', 'open', 'error', 'createdAt', 'updatedAt', 'history']);
   for (const key of Object.keys(state.tasks.t1)) assert.ok(allowed.has(key), key);
+});
+
+test('a non-string check becomes null', () => {
+  const { state } = applyEvent(emptyBoard(), assigned(T0, { check: 42 }));
+  assert.equal(state.tasks.t1.check, null);
 });
 
 test('input state and events are not mutated', () => {

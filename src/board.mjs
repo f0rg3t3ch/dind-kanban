@@ -19,7 +19,7 @@ function sanitizeBoard(state) {
   return emptyBoard();
 }
 
-// Whitelisted copy of a broker task. token, check, context and unknown fields are dropped.
+// Whitelisted copy of a broker task. token, context and unknown fields are dropped.
 function taskFromBroker(t, ts) {
   return {
     id: t.id,
@@ -30,6 +30,7 @@ function taskFromBroker(t, ts) {
     files: Array.isArray(t.files) ? t.files.filter((f) => typeof f === 'string') : [],
     from: str(t.from),
     fromTask: str(t.fromTask),
+    check: str(t.check),
     column: 'assigned',
     status: null,
     result: null,
