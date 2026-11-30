@@ -364,7 +364,7 @@ test('broadcasting many events to a disconnected socket never throws', { timeout
   }
 });
 
-test('add() after close() does not leave a silent stream open', { timeout: 5000, todo: 'BUG: src/sse.mjs:40 add() after close() keeps the response open with no heartbeat' }, async () => {
+test('add() after close() does not leave a silent stream open', { timeout: 5000 }, async () => {
   const hub = createHub({ heartbeatMs: 20 });
   hub.close();
   const server = await startServer(hub);

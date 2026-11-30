@@ -35,9 +35,16 @@ export function createHub({ heartbeatMs = 15000 } = {}) {
 
   const timer = setInterval(() => sendAll(': ping\n\n'), heartbeatMs);
   timer.unref();
+  let closed = false;
 
   return {
     add(req, res, initial) {
+      if (closed) {
+        // Hub is shut down: refuse the stream instead of leaving it open silently.
+        if (!res.headersSent) res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-cache' });
+        res.end('hub closed\n');
+        return;
+      }
       res.writeHead(200, HEADERS);
       res.write('retry: 2000\n\n');
       if (initial) write(res, frame(initial.type, initial.data));
@@ -54,6 +61,7 @@ export function createHub({ heartbeatMs = 15000 } = {}) {
     },
 
     close() {
+      closed = true;
       clearInterval(timer);
       for (const res of clients) {
         try {
