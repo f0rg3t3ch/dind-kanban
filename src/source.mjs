@@ -3,10 +3,11 @@
 //
 // Polling (not fs.watch) on purpose: fs.watch is unreliable on bind mounts.
 
-import { readFileSync, statSync, openSync, readSync, closeSync, readdirSync } from 'node:fs';
+import { readFileSync, openSync, fstatSync, readSync, closeSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const NL = 0x0a;
+const HEAD_BYTES = 256; // leading bytes compared to detect a rewrite in place
 
 // Parse one line of events.jsonl. Returns the event object, or null for
 // blank lines, invalid JSON and values that are not objects.
@@ -77,42 +78,57 @@ export function readOpenTasks(assignDir) {
 export function createSource({ eventsPath, assignDir, onEvent, intervalMs = 500 }) {
   let offset = 0; // bytes of eventsPath consumed so far
   let pending = Buffer.alloc(0); // bytes after the last newline seen
+  let id = null; // { dev, ino } of the file as last read
+  let head = Buffer.alloc(0); // leading bytes consumed, to spot a rewrite in place
   let timer = null;
+
+  function reset() {
+    offset = 0;
+    pending = Buffer.alloc(0);
+    head = Buffer.alloc(0);
+  }
+
+  // Read up to len bytes at pos; returns the bytes actually read.
+  function readRange(fd, pos, len) {
+    const buf = Buffer.alloc(len);
+    let got = 0;
+    while (got < len) {
+      const n = readSync(fd, buf, got, len - got, pos + got);
+      if (n === 0) break;
+      got += n;
+    }
+    return buf.subarray(0, got);
+  }
 
   // Read bytes from offset to the current end of file and emit each
   // complete line. Errors (file missing, unreadable) retry on the next tick.
   function poll() {
-    let size;
-    try {
-      size = statSync(eventsPath).size;
-    } catch {
-      return; // missing: wait for it to be created
-    }
-    if (size < offset) {
-      // Truncated or rotated: start again from the top.
-      offset = 0;
-      pending = Buffer.alloc(0);
-    }
-    if (size === offset) return;
-
-    const want = size - offset;
-    const chunk = Buffer.alloc(want);
     let fd;
-    let got = 0;
     try {
-      fd = openSync(eventsPath, 'r');
-      while (got < want) {
-        const n = readSync(fd, chunk, got, want - got, offset + got);
-        if (n === 0) break;
-        got += n;
-      }
+      fd = openSync(eventsPath, 'r'); // missing: wait for it to be created
+    } catch {
+      return;
+    }
+    try {
+      const st = fstatSync(fd);
+      // Replaced by another file (new inode or device), truncated or
+      // rotated: start again from the top. A rewrite in place keeps the
+      // inode, so the leading bytes are compared too.
+      const sameFile = id !== null && id.ino === st.ino && id.dev === st.dev;
+      if (!sameFile || st.size < offset) reset();
+      else if (head.length > 0 && !readRange(fd, 0, head.length).equals(head)) reset();
+      id = { dev: st.dev, ino: st.ino };
+      if (st.size === offset) return;
+
+      const chunk = readRange(fd, offset, st.size - offset);
+      offset += chunk.length;
+      pending = Buffer.concat([pending, chunk]);
+      head = readRange(fd, 0, Math.min(offset, HEAD_BYTES));
     } catch {
       return;
     } finally {
-      if (fd !== undefined) closeSync(fd);
+      closeSync(fd);
     }
-    offset += got;
-    pending = Buffer.concat([pending, chunk.subarray(0, got)]);
 
     let nl;
     while ((nl = pending.indexOf(NL)) !== -1) {
