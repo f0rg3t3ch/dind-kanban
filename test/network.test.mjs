@@ -229,7 +229,7 @@ test('non-string and malformed fields fall back safely', () => {
   assert.ok(!/NaN|Infinity|undefined/.test(svg));
 });
 
-test('BUG: an agent whose taskId points at another agent\'s task must not show that state', { todo: 'BUG: web/network.mjs:135 agentCurrent takes a task owned by another agent' }, () => {
+test('an agent whose taskId points at another agent\'s task must not show that state', () => {
   const svg = renderNetwork({
     tasks: { t1: task('t1', { agent: 'a2', column: 'working' }) },
     agents: { a1: { taskId: 't1' }, a2: { taskId: null } },

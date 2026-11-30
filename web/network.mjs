@@ -132,7 +132,8 @@ export function renderNetwork(state, nowMs) {
   // Agent state: the current task's column when it is assigned, working or blocked; otherwise idle.
   const agentCurrent = (name) => {
     const id = taskIdOf.get(name);
-    if (id && taskById.has(id)) return taskById.get(id);
+    const own = id && taskById.get(id);
+    if (own && own.agent === name) return own;
     let best = null;
     for (const t of tasks) {
       if (t.agent !== name || !AGENT_STATES.has(t.column)) continue;
