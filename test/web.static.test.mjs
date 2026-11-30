@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { renderCard, renderAgent } from '../web/render.mjs';
+import { renderCard, renderAgent, renderDetail } from '../web/render.mjs';
 import { renderNetwork } from '../web/network.mjs';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -105,6 +105,61 @@ test('style.css: no @import of a remote host', () => {
 
 test('style.css: has a prefers-reduced-motion block', () => {
   assert.match(css, /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/);
+});
+
+// The @media (prefers-reduced-motion: reduce) block, brace-matched. '' if missing.
+function reducedMotionBlock(source) {
+  const start = source.search(/@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/);
+  if (start < 0) return '';
+  const open = source.indexOf('{', start);
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}' && --depth === 0) return source.slice(open + 1, i);
+  }
+  return '';
+}
+
+test('style.css: the reduced-motion block covers .detail-dialog', () => {
+  const block = reducedMotionBlock(css);
+  assert.ok(block.length > 0, 'no reduced-motion block');
+  assert.match(block, /\.detail-dialog\b/);
+});
+
+test('style.css: every .detail* class renderDetail emits has a CSS rule', () => {
+  const fixture = renderDetail({
+    id: 't1', agent: 'a', role: 'r', repo: 'x', goal: 'g', column: 'done', from: 'lead',
+    check: 'npm test', fromTask: 'parent', files: ['f'], result: 'ok', open: 'later',
+    history: [{ column: 'done', ts: '2026-11-30T11:59:00Z' }],
+    updatedAt: '2026-11-30T11:59:00Z',
+  }, Date.parse('2026-11-30T12:00:00Z'));
+  const classes = new Set();
+  for (const m of fixture.matchAll(/\sclass="([^"]+)"/g)) {
+    for (const c of m[1].split(/\s+/)) if (/^detail/.test(c)) classes.add(c);
+  }
+  assert.ok(classes.size >= 7, `expected the fixture to emit detail classes, got ${[...classes]}`);
+  for (const c of classes) {
+    assert.match(css, new RegExp(`\\.${c}(?![\\w-])`), `no CSS rule for .${c}`);
+  }
+});
+
+test("index.html: #detail dialog is labelled by renderDetail's title id", () => {
+  const titleId = renderDetail({ id: 't1', goal: 'g' }, 0).match(/<h2 id="([^"]+)"/)?.[1];
+  assert.equal(titleId, 'detail-title', 'renderDetail emits no h2 id');
+  const dialog = htmlNoComments.match(/<dialog\b[^>]*\sid="detail"[^>]*>/);
+  assert.ok(dialog, 'missing <dialog id="detail">');
+  assert.match(dialog[0], /\sclass="detail-dialog"/);
+  assert.match(dialog[0], new RegExp(`\\saria-labelledby="${titleId}"`));
+});
+
+test('index.html: the detail dialog has a type=button close button with an aria-label and a .detail-body', () => {
+  const m = htmlNoComments.match(/<dialog\b[^>]*\sid="detail"[^>]*>([\s\S]*?)<\/dialog>/);
+  assert.ok(m, 'missing dialog#detail');
+  const btn = m[1].match(/<button\b[^>]*class="detail-close"[^>]*>/);
+  assert.ok(btn, 'missing button.detail-close');
+  assert.match(btn[0], /\stype="button"/);
+  assert.match(btn[0], /\saria-label="[^"]+"/);
+  assert.match(m[1], /<div\b[^>]*class="detail-body"/);
 });
 
 // ---------- favicon.svg ----------
