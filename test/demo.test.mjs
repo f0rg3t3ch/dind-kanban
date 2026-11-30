@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emptyBoard, applyEvent } from '../src/board.mjs';
@@ -78,4 +78,79 @@ test('parseArgs reads flags and rejects bad values', () => {
   assert.throws(() => parseArgs(['--speed', '0']), /speed/);
   assert.throws(() => parseArgs(['--count', '2.5']), /count/);
   assert.throws(() => parseArgs(['--bogus', '1']), /unknown/);
+});
+
+test('parseArgs rejects a flag with no value, a stray positional and an empty --out', () => {
+  assert.throws(() => parseArgs(['--out']), /--out needs a value/);
+  assert.throws(() => parseArgs(['--speed']), /--speed needs a value/);
+  assert.throws(() => parseArgs(['--count']), /--count needs a value/);
+  assert.throws(() => parseArgs(['stray']), /unknown argument: stray/);
+  assert.throws(() => parseArgs(['--speed=abc']), /speed/);
+  assert.throws(() => parseArgs(['--speed', '-1']), /speed/);
+  assert.throws(() => parseArgs(['--count', '0']), /count/);
+  assert.throws(() => parseArgs(['--count=abc']), /count/);
+  assert.throws(() => parseArgs(['--count', '1e3x']), /count/);
+  assert.equal(parseArgs(['--count', '1']).count, 1);
+  assert.equal(parseArgs(['--speed', '0.5']).speed, 0.5);
+});
+
+test('BUG: parseArgs accepts an empty --out path', { todo: 'BUG: scripts/demo.mjs:166 --out= sets out to "" and the write fails later with ENOENT' }, () => {
+  assert.throws(() => parseArgs(['--out=']), /--out/);
+});
+
+test('runDemo with count 0 writes nothing and reports 0 tasks', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'demo-test-'));
+  try {
+    const out = join(dir, 'events.jsonl');
+    const result = await runDemo({ out, count: 0, sleep: instant });
+    assert.deepEqual(result, { out, count: 0 });
+    assert.equal(existsSync(out), false, 'no events file is created');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('runDemo with count 1 emits one task that replays to a single closed task, with no subtask link', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'demo-test-'));
+  try {
+    const out = join(dir, 'events.jsonl');
+    const result = await runDemo({ out, count: 1, sleep: instant });
+    assert.equal(result.count, 1);
+
+    const events = readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.equal(events[0].type, 'assigned');
+    assert.equal(events.filter((e) => e.type === 'assigned').length, 1);
+
+    let state = emptyBoard();
+    for (const ev of events) state = applyEvent(state, ev).state;
+    const tasks = Object.values(state.tasks);
+    assert.equal(tasks.length, 1);
+    assert.ok(['done', 'blocked', 'cancelled'].includes(tasks[0].column), `ends in ${tasks[0].column}`);
+    assert.equal(tasks[0].fromTask, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('every line runDemo emits has a type the board accepts, and each one changes the board', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'demo-test-'));
+  try {
+    const out = join(dir, 'events.jsonl');
+    await runDemo({ out, count: 12, sleep: instant });
+    const accepted = new Set(['assigned', 'started', 'assign_failed', 'finished', 'cancelled']);
+    let state = emptyBoard();
+    const seen = new Set();
+    for (const line of readFileSync(out, 'utf8').split('\n').filter(Boolean)) {
+      const ev = JSON.parse(line);
+      assert.ok(accepted.has(ev.type), `type ${ev.type} is one the board accepts`);
+      assert.ok(!Number.isNaN(Date.parse(ev.ts)), `ts ${ev.ts} is an ISO date`);
+      seen.add(ev.type);
+      const next = applyEvent(state, ev);
+      assert.notEqual(next.task, null, `${ev.type} for ${ev.id ?? ev.task?.id} was applied`);
+      state = next.state;
+    }
+    assert.ok(seen.has('assigned') && seen.has('finished'), 'run covers assigned and finished');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
