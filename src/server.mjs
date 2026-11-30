@@ -106,9 +106,11 @@ export function createKanban({
       return send(res, 400, 'bad request');
     }
     if (pathname === '/') pathname = '/index.html';
+    // path.resolve drops a trailing slash, so reject it before resolving.
+    if (pathname.endsWith('/')) return send(res, 404, 'not found');
     const file = path.resolve(webRoot, '.' + pathname);
     const rel = path.relative(webRoot, file);
-    if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) {
+    if (rel === '' || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
       return send(res, 404, 'not found');
     }
     const st = await stat(file).catch(() => null);

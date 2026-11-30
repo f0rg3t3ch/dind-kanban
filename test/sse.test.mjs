@@ -218,3 +218,173 @@ test('broadcast drops a client whose write throws or whose response has ended', 
     hub.close();
   }
 });
+
+// A fake response/request pair for the deterministic (no socket) checks.
+function fakeClient({ failAt = Infinity } = {}) {
+  const req = new EventEmitter();
+  const res = new EventEmitter();
+  Object.assign(res, {
+    writableEnded: false,
+    destroyed: false,
+    chunks: [],
+    writes: 0,
+    writeHead() {},
+    write(chunk) {
+      this.writes += 1;
+      if (this.writes >= failAt) throw new Error('boom');
+      this.chunks.push(chunk);
+      return true;
+    },
+    end() {
+      this.writableEnded = true;
+    },
+  });
+  return { req, res };
+}
+
+test('broadcast of undefined data is sent as data: null', () => {
+  const hub = createHub();
+  const c = fakeClient();
+  hub.add(c.req, c.res);
+  hub.broadcast('task', undefined);
+  assert.equal(c.res.chunks.at(-1), 'event: task\ndata: null\n\n');
+  hub.close();
+});
+
+test('a client whose request closes is removed without any write', () => {
+  const hub = createHub();
+  const c = fakeClient();
+  hub.add(c.req, c.res);
+  assert.equal(hub.size(), 1);
+  c.req.emit('close');
+  assert.equal(hub.size(), 0);
+  const before = c.res.writes;
+  hub.broadcast('task', { n: 1 });
+  assert.equal(c.res.writes, before, 'no write to a removed client');
+  hub.close();
+});
+
+test('heartbeat drops a client whose write fails and keeps the rest', { timeout: 2000 }, async () => {
+  const hub = createHub({ heartbeatMs: 10 });
+  const ok = fakeClient();
+  const bad = fakeClient({ failAt: 2 }); // open + retry succeed, first ping throws
+  hub.add(ok.req, ok.res);
+  hub.add(bad.req, bad.res);
+  assert.equal(hub.size(), 2);
+  await waitFor(() => hub.size() === 1, 'failing client dropped by heartbeat');
+  await waitFor(() => ok.res.chunks.some((c) => c === ': ping\n\n'), 'ping on healthy client');
+  hub.close();
+});
+
+test('heartbeat writes pings to fake clients and close() stops them', { timeout: 2000 }, async () => {
+  const hub = createHub({ heartbeatMs: 10 });
+  const c = fakeClient();
+  hub.add(c.req, c.res);
+  await waitFor(() => c.res.chunks.filter((x) => x === ': ping\n\n').length >= 2, 'two pings');
+  hub.close();
+  const after = c.res.chunks.length;
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(c.res.chunks.length, after, 'no pings after close');
+  assert.equal(hub.size(), 0);
+});
+
+test('close() twice is harmless and broadcast after close is a no-op', () => {
+  const hub = createHub();
+  const c = fakeClient();
+  hub.add(c.req, c.res);
+  assert.doesNotThrow(() => hub.close());
+  assert.doesNotThrow(() => hub.close());
+  assert.equal(hub.size(), 0);
+  assert.doesNotThrow(() => hub.broadcast('task', { late: 1 }));
+  assert.equal(c.res.chunks.some((x) => x.includes('late')), false);
+});
+
+test('an SSE client added with no initial event still gets headers and retry', { timeout: 5000 }, async () => {
+  const hub = createHub();
+  const server = await startServer(hub);
+  let stream;
+  try {
+    stream = await openStream(server.address().port);
+    await stream.until((t) => t.includes('retry: 2000\n\n'), 'retry hint');
+    assert.equal(stream.text(), 'retry: 2000\n\n');
+    assert.equal(hub.size(), 1);
+  } finally {
+    await stream?.reader.cancel().catch(() => {});
+    hub.close();
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('thirty real clients: every one gets the event, then all aborts empty the hub', { timeout: 10000 }, async () => {
+  const hub = createHub();
+  const server = await startServer(hub);
+  const port = server.address().port;
+  const controllers = [];
+  const streams = [];
+  try {
+    for (let i = 0; i < 30; i++) {
+      const ac = new AbortController();
+      controllers.push(ac);
+      streams.push(await openStream(port, { signal: ac.signal }));
+    }
+    assert.equal(hub.size(), 30);
+    hub.broadcast('task', { n: 42 });
+    for (const s of streams) {
+      await s.until((t) => t.includes('event: task\n') && t.endsWith('\n\n'), 'broadcast');
+      assert.deepEqual(parseEvents(s.text()), [{ event: 'task', data: { n: 42 } }]);
+    }
+    for (const ac of controllers) ac.abort();
+    await waitFor(() => hub.size() === 0, 'all clients removed', 3000);
+  } finally {
+    hub.close();
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('broadcasting many events to a disconnected socket never throws', { timeout: 5000 }, async () => {
+  const hub = createHub();
+  const server = await startServer(hub);
+  const port = server.address().port;
+  try {
+    const ac = new AbortController();
+    const s = await openStream(port, { signal: ac.signal });
+    await s.until((t) => t.includes('retry'), 'connected');
+    ac.abort();
+    await waitFor(() => hub.size() === 0, 'client removed', 2000);
+    assert.doesNotThrow(() => {
+      for (let i = 0; i < 200; i++) hub.broadcast('task', { i, pad: 'x'.repeat(1000) });
+    });
+    assert.equal(hub.size(), 0);
+  } finally {
+    hub.close();
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('add() after close() does not leave a silent stream open', { timeout: 5000 }, async () => {
+  const hub = createHub({ heartbeatMs: 20 });
+  hub.close();
+  const server = await startServer(hub);
+  let stream;
+  try {
+    stream = await openStream(server.address().port);
+    const eof = (async () => {
+      for (;;) {
+        const { done } = await stream.reader.read();
+        if (done) return true;
+      }
+    })();
+    const ended = await Promise.race([
+      eof,
+      new Promise((r) => setTimeout(() => r(false), 300)),
+    ]);
+    assert.equal(ended, true, 'stream should end once the hub is closed');
+  } finally {
+    await stream?.reader.cancel().catch(() => {});
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});
