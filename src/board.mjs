@@ -1,0 +1,116 @@
+// Pure reducer: broker task events -> Kanban board state.
+// No I/O. applyEvent never mutates its input and never throws on malformed input.
+
+export const COLUMNS = ['assigned', 'working', 'done', 'blocked', 'cancelled'];
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function emptyBoard() {
+  return { tasks: {}, agents: {} };
+}
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const isKey = (v) => typeof v === 'string' && v.length > 0 && !FORBIDDEN_KEYS.has(v);
+const orNull = (v) => (v === undefined ? null : v);
+
+function sanitizeBoard(state) {
+  if (isObject(state) && isObject(state.tasks) && isObject(state.agents)) return state;
+  return emptyBoard();
+}
+
+// Whitelisted copy of a broker task. token, check, context and unknown fields are dropped.
+function taskFromBroker(t, ts) {
+  return {
+    id: t.id,
+    agent: orNull(t.agent),
+    role: orNull(t.role),
+    repo: orNull(t.repo),
+    goal: orNull(t.goal),
+    files: Array.isArray(t.files) ? [...t.files] : [],
+    from: orNull(t.from),
+    fromTask: orNull(t.fromTask),
+    column: 'assigned',
+    status: null,
+    result: null,
+    open: null,
+    error: null,
+    createdAt: ts,
+    updatedAt: ts,
+    history: [{ column: 'assigned', ts }],
+  };
+}
+
+// Move a task to a column (history and updatedAt) and free its agent if asked.
+function transition(state, task, patch, ts, freeAgent) {
+  const moved = task.column !== patch.column;
+  const next = {
+    ...task,
+    ...patch,
+    updatedAt: ts,
+    history: moved ? [...task.history, { column: patch.column, ts }] : task.history,
+  };
+  const tasks = { ...state.tasks, [task.id]: next };
+  let agents = state.agents;
+  if (freeAgent && isKey(task.agent) && hasOwn(state.agents, task.agent)
+      && state.agents[task.agent].taskId === task.id) {
+    agents = { ...state.agents, [task.agent]: { taskId: null } };
+  }
+  return { state: { tasks, agents }, task: next };
+}
+
+const NOOP = (state) => ({ state, task: null });
+
+export function applyEvent(state, event) {
+  const board = sanitizeBoard(state);
+  if (!isObject(event) || typeof event.type !== 'string') return NOOP(board);
+  const ts = typeof event.ts === 'string' ? event.ts : null;
+  const data = event.task !== undefined ? event.task : event;
+
+  switch (event.type) {
+    case 'assigned': {
+      if (!isObject(data) || !isKey(data.id) || !isKey(data.agent)) return NOOP(board);
+      if (hasOwn(board.tasks, data.id)) return NOOP(board); // duplicate assigned: ignore
+      const task = taskFromBroker(data, ts);
+      return {
+        state: {
+          tasks: { ...board.tasks, [task.id]: task },
+          agents: { ...board.agents, [task.agent]: { taskId: task.id } },
+        },
+        task,
+      };
+    }
+
+    case 'started': {
+      if (!isKey(event.id) || !hasOwn(board.tasks, event.id)) return NOOP(board);
+      return transition(board, board.tasks[event.id], { column: 'working' }, ts, false);
+    }
+
+    case 'finished': {
+      if (!isKey(event.id) || !hasOwn(board.tasks, event.id)) return NOOP(board);
+      if (event.status !== 'done' && event.status !== 'blocked') return NOOP(board);
+      return transition(board, board.tasks[event.id], {
+        column: event.status,
+        status: event.status,
+        result: orNull(event.result),
+        open: orNull(event.open),
+      }, ts, true);
+    }
+
+    case 'assign_failed': {
+      if (!isKey(event.id) || !hasOwn(board.tasks, event.id)) return NOOP(board);
+      return transition(board, board.tasks[event.id], {
+        column: 'cancelled',
+        error: orNull(event.error),
+      }, ts, true);
+    }
+
+    case 'cancelled': {
+      if (!isKey(event.id) || !hasOwn(board.tasks, event.id)) return NOOP(board);
+      return transition(board, board.tasks[event.id], { column: 'cancelled' }, ts, true);
+    }
+
+    default:
+      return NOOP(board);
+  }
+}
