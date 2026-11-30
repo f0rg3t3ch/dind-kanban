@@ -250,13 +250,21 @@ test('--demo ignores KANBAN_EVENTS and writes its fake events to a temp file', a
   }
 });
 
-test('BUG: KANBAN_DEMO_COUNT=abc is rejected at startup', { todo: 'BUG: bin/kanban.mjs:92 non-numeric KANBAN_DEMO_COUNT becomes NaN, so the demo silently writes no tasks' }, async () => {
+test('KANBAN_DEMO_COUNT=abc is rejected at startup', async () => {
   const port = await freePort();
-  // Correct behaviour: a bad count fails startup with a message naming KANBAN_DEMO_COUNT.
+  // A bad count fails startup with a message naming KANBAN_DEMO_COUNT.
   await assert.rejects(
     startServer({ KANBAN_PORT: String(port), KANBAN_DEMO_COUNT: 'abc' }, ['--demo']),
-    /KANBAN_DEMO_COUNT/,
+    /KANBAN_DEMO_COUNT must be a whole number/,
   );
+});
+
+test('KANBAN_DEMO_SPEED=0 is rejected at startup with exit 1', async () => {
+  const port = await freePort();
+  const r = await runCli(['--demo'], { KANBAN_PORT: String(port), KANBAN_DEMO_SPEED: '0' });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /KANBAN_DEMO_SPEED must be a number above 0/);
+  assert.doesNotMatch(r.stdout, /events=/, 'server does not print its listening line');
 });
 
 test('a SIGTERM while the server holds an open SSE stream still exits 0', async () => {

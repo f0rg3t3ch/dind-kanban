@@ -50,6 +50,25 @@ if (!/^\d+$/.test(portText) || !Number.isInteger(port) || port < 1 || port > 655
   process.exit(1);
 }
 
+// Same rules as scripts/demo.mjs parseArgs, checked here so a bad value fails
+// at startup instead of making the demo silently write nothing.
+let demoSpeed = 1;
+let demoCount = 40;
+if (demo) {
+  const speedText = process.env.KANBAN_DEMO_SPEED ?? '1';
+  demoSpeed = Number(speedText);
+  if (!(demoSpeed > 0)) {
+    console.error(`kanban: KANBAN_DEMO_SPEED must be a number above 0, got "${speedText}"`);
+    process.exit(1);
+  }
+  const countText = process.env.KANBAN_DEMO_COUNT ?? '40';
+  demoCount = Number(countText);
+  if (!Number.isInteger(demoCount) || demoCount < 1) {
+    console.error(`kanban: KANBAN_DEMO_COUNT must be a whole number, 1 or more, got "${countText}"`);
+    process.exit(1);
+  }
+}
+
 const webDir = fileURLToPath(new URL('../web/', import.meta.url));
 
 let eventsPath;
@@ -88,8 +107,8 @@ k.server.listen(port, host, () => {
   if (demoBroker) {
     demoBroker.runDemo({
       out: eventsPath,
-      speed: Number(process.env.KANBAN_DEMO_SPEED || 1),
-      count: Number(process.env.KANBAN_DEMO_COUNT || 40),
+      speed: demoSpeed,
+      count: demoCount,
     }).catch((err) => {
       console.error(`kanban: demo broker failed: ${err.message}`);
     });
