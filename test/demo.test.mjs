@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { emptyBoard, applyEvent } from '../src/board.mjs';
 import { runDemo, parseArgs } from '../scripts/demo.mjs';
 
@@ -94,8 +96,15 @@ test('parseArgs rejects a flag with no value, a stray positional and an empty --
   assert.equal(parseArgs(['--speed', '0.5']).speed, 0.5);
 });
 
-test('BUG: parseArgs accepts an empty --out path', { todo: 'BUG: scripts/demo.mjs:166 --out= sets out to "" and the write fails later with ENOENT' }, () => {
-  assert.throws(() => parseArgs(['--out=']), /--out/);
+test('parseArgs rejects an empty --out path', () => {
+  assert.throws(() => parseArgs(['--out=']), /--out needs a value/);
+  assert.throws(() => parseArgs(['--out', '']), /--out needs a value/);
+});
+
+test('demo.mjs imports without crashing when process.argv[1] is missing', () => {
+  const script = fileURLToPath(new URL('../scripts/demo.mjs', import.meta.url));
+  const res = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(script).href)})`], { encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
 });
 
 test('runDemo with count 0 writes nothing and reports 0 tasks', async () => {

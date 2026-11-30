@@ -163,7 +163,7 @@ export function parseArgs(argv) {
     let value = eq === -1 ? undefined : arg.slice(eq + 1);
     if (!['--out', '--speed', '--count'].includes(name)) throw new Error(`unknown argument: ${arg}`);
     if (value === undefined) value = argv[++i];
-    if (value === undefined) throw new Error(`${name} needs a value`);
+    if (value === undefined || (name === '--out' && value === '')) throw new Error(`${name} needs a value`);
     if (name === '--out') opts.out = value;
     if (name === '--speed') {
       opts.speed = Number(value);
@@ -177,7 +177,7 @@ export function parseArgs(argv) {
   return opts;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const opts = parseArgs(process.argv.slice(2));
     mkdirSync(dirname(opts.out), { recursive: true });
