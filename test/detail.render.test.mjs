@@ -219,7 +219,7 @@ test('renderDetail: history mixes valid entries with junk, and the valid ones st
   assert.match(out, /<li data-column="done">done <time datetime="2026-11-30T11:59:00Z">1m<\/time><\/li>/);
 });
 
-test('renderDetail: history null/string/no-column entries are skipped', { todo: 'BUG: web/render.mjs:88-90 null, string and column-less history entries render as empty <li>' }, () => {
+test('renderDetail: history null/string/no-column entries are skipped', () => {
   const out = renderDetail({
     ...base,
     history: [null, 'x', { column: 'done', ts: '2026-11-30T11:59:00Z' }, {}],
@@ -228,7 +228,7 @@ test('renderDetail: history null/string/no-column entries are skipped', { todo: 
   assert.deepEqual(items, ['done']);
 });
 
-test('renderDetail: null entries in files are skipped', { todo: 'BUG: web/render.mjs:66 a null file renders an empty <li></li>' }, () => {
+test('renderDetail: null entries in files are skipped', () => {
   const out = renderDetail({ ...base, files: [null, 'a.js'] }, NOW);
   assert.equal((out.match(/<li>/g) ?? []).length, 1);
   assert.match(out, /<ul class="files"><li>a\.js<\/li><\/ul>/);
@@ -252,7 +252,7 @@ test('renderDetail: open 0 is rendered as text', () => {
   assert.match(out, /<section class="detail-open"><h3>Open<\/h3><p>0<\/p><\/section>/);
 });
 
-test('renderDetail: open false has no Open section', { todo: 'BUG: web/render.mjs:82 open:false renders an Open section containing "false"' }, () => {
+test('renderDetail: open false has no Open section', () => {
   const out = renderDetail({ ...base, open: false }, NOW);
   assert.doesNotMatch(out, /detail-open/);
 });

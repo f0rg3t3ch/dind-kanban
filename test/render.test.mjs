@@ -293,7 +293,7 @@ test('renderDetail tolerates a missing task, missing fields and bad history entr
   assert.equal(renderDetail(undefined, NOW), '<div class="detail" data-column=""><h2 id="detail-title" class="detail-goal"></h2></div>');
   assert.equal(renderDetail(null, NOW), renderDetail({}, NOW));
   const html = renderDetail({ id: 't', history: [null, 'x', { column: 'done', ts: 'bad' }] }, NOW);
-  assert.ok(html.includes('<li data-column="">'));
+  assert.ok(!html.includes('<li data-column="">'));
   assert.ok(html.includes('<li data-column="done">done <time datetime="bad"></time></li>'));
   assert.ok(!html.includes('undefined') && !html.includes('null'));
 });
