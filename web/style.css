@@ -348,6 +348,52 @@ body {
   display: none;
 }
 
+/* Files list on a card: one truncated monospace line per path */
+
+.card .files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+  min-width: 0;
+}
+
+.card .files li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Planner subtask: a child card, indented with a dashed rail */
+
+.card.sub {
+  margin-left: 10px;
+  border-left: 2px dashed var(--accent, var(--muted));
+}
+
+/* Role tint: a small accent on the role label */
+
+.card[data-role="backend-agent"] .role {
+  color: var(--c-working);
+}
+
+.card[data-role="frontend-agent"] .role {
+  color: var(--c-assigned);
+}
+
+/* Result tint follows the column outcome */
+
+.card[data-column="done"] .result {
+  color: var(--c-done);
+}
+
+.card[data-column="blocked"] .result {
+  color: var(--c-blocked);
+}
+
 /* Flash on change: a ~1s highlight */
 
 .card.flash {
@@ -391,5 +437,11 @@ body {
 
   .card.moving {
     will-change: auto;
+  }
+
+  /* Static highlight in place of the flash animation */
+  .card.flash {
+    outline: 2px solid var(--accent, var(--muted));
+    outline-offset: -2px;
   }
 }
