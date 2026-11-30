@@ -62,8 +62,9 @@ export function renderDetail(task, nowMs) {
   const t = task ?? {};
   const isError = !empty(t.error) && empty(t.result);
   const resultText = isError ? t.error : t.result;
-  const files = Array.isArray(t.files) && t.files.length > 0
-    ? `<ul class="files">${t.files.map((f) => `<li>${text(f)}</li>`).join('')}</ul>`
+  const fileItems = Array.isArray(t.files) ? t.files.filter((f) => typeof f === 'string') : [];
+  const files = fileItems.length > 0
+    ? `<ul class="files">${fileItems.map((f) => `<li>${text(f)}</li>`).join('')}</ul>`
     : '';
   const meta = [
     row('ID', text(t.id), t.id),
@@ -79,16 +80,16 @@ export function renderDetail(task, nowMs) {
     `<section class="detail-result"><h3>${isError ? 'Error' : 'Result'}</h3>`,
     `<p>${text(resultText)}</p></section>`,
   ].join('');
-  const open = empty(t.open) ? '' : [
+  const open = empty(t.open) || t.open === false ? '' : [
     '<section class="detail-open"><h3>Open</h3>',
     `<p>${text(t.open)}</p></section>`,
   ].join('');
-  const history = Array.isArray(t.history) && t.history.length > 0
-    ? `<ol class="detail-history">${t.history.map((h) => {
-      const e = h && typeof h === 'object' ? h : {};
-      return `<li data-column="${text(e.column)}">${text(e.column)} `
-        + `<time datetime="${text(e.ts)}">${text(formatAge(e.ts, nowMs))}</time></li>`;
-    }).join('')}</ol>`
+  const entries = Array.isArray(t.history)
+    ? t.history.filter((h) => h && typeof h === 'object' && typeof h.column === 'string' && h.column !== '')
+    : [];
+  const history = entries.length > 0
+    ? `<ol class="detail-history">${entries.map((e) => `<li data-column="${text(e.column)}">${text(e.column)} `
+      + `<time datetime="${text(e.ts)}">${text(formatAge(e.ts, nowMs))}</time></li>`).join('')}</ol>`
     : '';
   return [
     `<div class="detail" data-column="${text(t.column)}">`,
