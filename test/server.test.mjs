@@ -60,7 +60,8 @@ function openStream(port) {
       let text = '';
       res.setEncoding('utf8');
       res.on('data', (c) => { text += c; });
-      resolve({ status: res.statusCode, text: () => text, close: () => req.destroy() });
+      const ended = new Promise((done) => res.on('end', () => done(true)));
+      resolve({ status: res.statusCode, text: () => text, close: () => req.destroy(), ended });
     });
     req.on('error', (err) => {
       if (err.code !== 'ECONNRESET') reject(err);
@@ -244,4 +245,357 @@ test('stop() closes open SSE streams', async (t) => {
   kb.stop();
   kb.server.closeAllConnections();
   await new Promise((resolve) => kb.server.close(resolve));
+});
+
+// Headers of a response, without waiting for the body (works for open SSE streams).
+function headersOf(port, method, path) {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, method, path }, (res) => {
+      resolve({ status: res.statusCode, headers: res.headers });
+      res.destroy();
+    });
+    req.on('error', (err) => {
+      if (err.code !== 'ECONNRESET') reject(err);
+    });
+    req.end();
+  });
+}
+
+// A web/ directory of our own, so the static rules can be probed without touching web/.
+function tempWeb(t, files) {
+  const dir = mkdtempSync(join(tmpdir(), 'kanban-web-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [name, body] of Object.entries(files)) {
+    if (name.endsWith('/')) {
+      mkdirSync(join(dir, name));
+    } else {
+      mkdirSync(join(dir, name, '..'), { recursive: true });
+      writeFileSync(join(dir, name), body);
+    }
+  }
+  return dir;
+}
+
+test('every traversal spelling is 404 and never serves a file outside web/', async (t) => {
+  const paths = fixture(t);
+  const { port } = await start(t, paths);
+  const attacks = [
+    '/..', '/../package.json', '/../../package.json', '/./../package.json',
+    '/x/../../package.json', '/%2e%2e/package.json', '/%2E%2E/package.json',
+    '/%2e%2e%2fpackage.json', '/..%2fpackage.json', '/..%5cpackage.json',
+    '/%2e%2e%5cpackage.json', '/%252e%252e/package.json', '/%2f', '//',
+    '//etc/passwd', '/%2fetc%2fpasswd', '/%00', '/index.html%00', '/%00/../package.json',
+    '/web/../package.json',
+  ];
+  for (const p of attacks) {
+    const r = await raw(port, 'GET', p);
+    assert.equal(r.status, 404, `${p} -> ${r.status}`);
+    assert.ok(!r.body.includes('"dind-kanban"'), p);
+  }
+});
+
+test('methods other than GET/HEAD get 405 on every route, including unknown ones', async (t) => {
+  const paths = fixture(t);
+  const { port } = await start(t, paths);
+  for (const method of ['POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
+    for (const path of ['/', '/index.html', '/api/board', '/api/stream', '/nope']) {
+      const r = await headersOf(port, method, path);
+      assert.equal(r.status, 405, `${method} ${path}`);
+      assert.equal(r.headers.allow, 'GET, HEAD', `${method} ${path}`);
+    }
+  }
+});
+
+test('HEAD returns headers only for board, stream, static files; 404 for missing', async (t) => {
+  const paths = fixture(t);
+  const { port } = await start(t, paths);
+
+  const board = await raw(port, 'HEAD', '/api/board');
+  assert.equal(board.status, 200);
+  assert.equal(board.body, '');
+  assert.ok(Number(board.headers['content-length']) > 0);
+
+  const stream = await raw(port, 'HEAD', '/api/stream');
+  assert.equal(stream.status, 200);
+  assert.equal(stream.headers['content-type'], 'text/event-stream');
+  assert.equal(stream.body, '');
+
+  const css = await headersOf(port, 'HEAD', '/style.css');
+  assert.equal(css.status, 200);
+  assert.equal(css.headers['content-type'], 'text/css; charset=utf-8');
+  const cssFull = await raw(port, 'GET', '/style.css');
+  assert.equal(Number(css.headers['content-length']), Buffer.byteLength(cssFull.body));
+
+  const missing = await raw(port, 'HEAD', '/nope.css');
+  assert.equal(missing.status, 404);
+});
+
+test('query strings and fragments do not change routing', async (t) => {
+  const paths = fixture(t);
+  const { port } = await start(t, paths);
+
+  const board = await raw(port, 'GET', '/api/board?x=1&y=/../');
+  assert.equal(board.status, 200);
+  assert.equal(board.headers['content-type'], 'application/json; charset=utf-8');
+  assert.ok(JSON.parse(board.body).tasks);
+
+  const root = await raw(port, 'GET', '/?v=2');
+  assert.equal(root.status, 200);
+  assert.equal(root.headers['content-type'], 'text/html; charset=utf-8');
+
+  const frag = await raw(port, 'GET', '/index.html?#top');
+  assert.equal(frag.status, 200);
+
+  const missing = await raw(port, 'GET', '/nope?../../package.json');
+  assert.equal(missing.status, 404);
+
+  const encodedQuery = await raw(port, 'GET', '/%2e%2e/package.json?x=1');
+  assert.equal(encodedQuery.status, 404);
+});
+
+test('directories, unknown extensions and extension case', async (t) => {
+  const paths = fixture(t);
+  const web = tempWeb(t, {
+    'index.html': '<!doctype html>',
+    'UPPER.HTML': '<p>upper</p>',
+    'data.bin': 'xx',
+    'sub/': null,
+    'sub/inner.css': 'a{}',
+    'doc.txt': 'plain',
+  });
+  const { port } = await start(t, paths, { webDir: web });
+
+  const dir = await raw(port, 'GET', '/sub');
+  assert.equal(dir.status, 404);
+  const dirSlash = await raw(port, 'GET', '/sub/');
+  assert.equal(dirSlash.status, 404);
+  const inner = await raw(port, 'GET', '/sub/inner.css');
+  assert.equal(inner.status, 200);
+  assert.equal(inner.headers['content-type'], 'text/css; charset=utf-8');
+
+  const upper = await raw(port, 'GET', '/UPPER.HTML');
+  assert.equal(upper.status, 200);
+  assert.equal(upper.headers['content-type'], 'text/html; charset=utf-8');
+
+  const bin = await raw(port, 'GET', '/data.bin');
+  assert.equal(bin.headers['content-type'], 'application/octet-stream');
+
+  // .txt is not in the TYPES map, so it falls back to octet-stream.
+  const txt = await raw(port, 'GET', '/doc.txt');
+  assert.equal(txt.status, 200);
+  assert.equal(txt.headers['content-type'], 'application/octet-stream');
+});
+
+test('content-type per extension for svg, ico, json and mjs', async (t) => {
+  const paths = fixture(t);
+  const web = tempWeb(t, {
+    'index.html': '<!doctype html>',
+    'a.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    'b.ico': 'ico',
+    'c.json': '{}',
+    'd.mjs': 'export {};',
+  });
+  const { port } = await start(t, paths, { webDir: web });
+  const expect = {
+    '/a.svg': 'image/svg+xml; charset=utf-8',
+    '/b.ico': 'image/x-icon',
+    '/c.json': 'application/json; charset=utf-8',
+    '/d.mjs': 'text/javascript; charset=utf-8',
+  };
+  for (const [p, type] of Object.entries(expect)) {
+    const r = await raw(port, 'GET', p);
+    assert.equal(r.status, 200, p);
+    assert.equal(r.headers['content-type'], type, p);
+  }
+});
+
+test('the real web/ serves favicon.svg as image/svg+xml', async (t) => {
+  const paths = fixture(t);
+  const { port } = await start(t, paths);
+  const r = await raw(port, 'GET', '/favicon.svg');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-type'], 'image/svg+xml; charset=utf-8');
+});
+
+test('a file whose name starts with ".." is served from web/', { todo: 'BUG: src/server.mjs:111 rel.startsWith("..") rejects a legal file such as ..x.css' }, async (t) => {
+  const paths = fixture(t);
+  const web = tempWeb(t, { 'index.html': '<!doctype html>', '..x.css': 'a{}' });
+  const { port } = await start(t, paths, { webDir: web });
+  const r = await raw(port, 'GET', '/..x.css');
+  assert.equal(r.status, 200);
+});
+
+test('a trailing slash after a file name is 404', { todo: 'BUG: src/server.mjs:109 path.resolve drops the trailing slash, so /index.html/ serves the file' }, async (t) => {
+  const paths = fixture(t);
+  const web = tempWeb(t, { 'index.html': '<!doctype html>' });
+  const { port } = await start(t, paths, { webDir: web });
+  const r = await raw(port, 'GET', '/index.html/');
+  assert.equal(r.status, 404);
+});
+
+test('a NUL or invalid percent-escape never reaches the filesystem', async (t) => {
+  const paths = fixture(t);
+  const { port } = await start(t, paths);
+  const nul = await raw(port, 'GET', '/render.mjs%00');
+  assert.equal(nul.status, 404);
+  const bad = await raw(port, 'GET', '/%');
+  assert.equal(bad.status, 400);
+  assert.equal(bad.headers['content-security-policy'], "default-src 'self'");
+});
+
+test('CSP and nosniff are on every response, including errors and SSE', async (t) => {
+  const paths = fixture(t);
+  const { port } = await start(t, paths);
+  const cases = [
+    ['GET', '/api/board'], ['HEAD', '/api/board'], ['GET', '/api/stream'], ['HEAD', '/api/stream'],
+    ['GET', '/'], ['GET', '/style.css'], ['GET', '/nope'], ['GET', '/%2e%2e/package.json'],
+    ['GET', '/%'], ['POST', '/api/board'], ['PUT', '/'], ['DELETE', '/api/stream'], ['OPTIONS', '/nope'],
+  ];
+  for (const [method, path] of cases) {
+    const r = await headersOf(port, method, path);
+    const where = `${method} ${path}`;
+    assert.equal(r.headers['content-security-policy'], "default-src 'self'", where);
+    assert.equal(r.headers['x-content-type-options'], 'nosniff', where);
+  }
+});
+
+test('/api/board never contains a token, even nested or on later events', async (t) => {
+  const paths = fixture(t);
+  writeFileSync(paths.eventsPath, '');
+  writeFileSync(join(paths.assignDir, 'zeta.json'), JSON.stringify({
+    id: 't9', agent: 'zeta', goal: 'g', token: 'SECRET-ON-DISK', nested: { token: 'SECRET-NESTED' },
+  }));
+  const { port } = await start(t, paths);
+  appendFileSync(paths.eventsPath, line({
+    ts: '2026-01-01T00:00:04Z', type: 'assigned', token: 'SECRET-TOP',
+    task: { id: 't10', agent: 'eta', goal: 'g', token: 'SECRET-LATE', context: { token: 'SECRET-CTX' } },
+  }));
+  await waitFor(async () => (await getJson(port, '/api/board')).tasks.t10);
+  const r = await raw(port, 'GET', '/api/board');
+  for (const secret of ['SECRET-ON-DISK', 'SECRET-NESTED', 'SECRET-TOP', 'SECRET-LATE', 'SECRET-CTX']) {
+    assert.ok(!r.body.includes(secret), secret);
+  }
+  assert.ok(!r.body.includes('"token"'));
+});
+
+test('token never leaks into /api/stream frames either', async (t) => {
+  const paths = fixture(t);
+  writeFileSync(paths.eventsPath, '');
+  const { port } = await start(t, paths);
+  const s = await openStream(port);
+  t.after(() => s.close());
+  await waitFor(() => s.text().includes('event: board'));
+  appendFileSync(paths.eventsPath, line({
+    ts: '2026-01-01T00:00:05Z', type: 'assigned', task: { id: 't11', agent: 'theta', goal: 'g', token: 'SECRET-SSE' },
+  }));
+  await waitFor(() => frames(s.text(), 'task').length === 1);
+  assert.ok(!s.text().includes('SECRET-SSE'));
+  assert.ok(!s.text().includes('"token"'));
+});
+
+test('an SSE stream opens with the current board, then one task event per change', async (t) => {
+  const paths = fixture(t);
+  writeFileSync(paths.eventsPath, line({ ts: '2026-01-01T00:00:00Z', type: 'assigned', task: { id: 'a1', agent: 'iota', goal: 'g' } }));
+  const { port } = await start(t, paths);
+  const s = await openStream(port);
+  t.after(() => s.close());
+  await waitFor(() => s.text().includes('event: board'));
+  const [board] = frames(s.text(), 'board');
+  assert.equal(board.tasks.a1.column, 'assigned');
+
+  appendFileSync(paths.eventsPath, line({ ts: '2026-01-01T00:00:01Z', type: 'started', id: 'a1', agent: 'iota' }));
+  await waitFor(() => frames(s.text(), 'task').length === 1);
+  const [ev] = frames(s.text(), 'task');
+  assert.equal(ev.event.type, 'started');
+  assert.equal(ev.task.column, 'working');
+});
+
+test('many clients each receive every change exactly once', async (t) => {
+  const paths = fixture(t);
+  writeFileSync(paths.eventsPath, '');
+  const { port } = await start(t, paths);
+  const streams = [];
+  for (let i = 0; i < 25; i++) streams.push(await openStream(port));
+  t.after(() => streams.forEach((s) => s.close()));
+  await waitFor(() => streams.every((s) => s.text().includes('event: board')));
+
+  appendFileSync(paths.eventsPath, line({ ts: '2026-01-01T00:00:06Z', type: 'assigned', task: { id: 'm1', agent: 'kappa', goal: 'g' } }));
+  appendFileSync(paths.eventsPath, line({ ts: '2026-01-01T00:00:07Z', type: 'started', id: 'm1', agent: 'kappa' }));
+  await waitFor(() => streams.every((s) => frames(s.text(), 'task').length === 2));
+  for (const s of streams) {
+    assert.deepEqual(frames(s.text(), 'task').map((e) => e.event.type), ['assigned', 'started']);
+  }
+});
+
+test('a client that disconnects mid-stream does not break later broadcasts or log errors', async (t) => {
+  const paths = fixture(t);
+  writeFileSync(paths.eventsPath, '');
+  const errors = t.mock.method(console, 'error', () => {});
+  const { port } = await start(t, paths);
+
+  const gone = await openStream(port);
+  const stays = await openStream(port);
+  t.after(() => stays.close());
+  await waitFor(() => stays.text().includes('event: board'));
+  gone.close();
+  await new Promise((r) => setTimeout(r, 30));
+
+  let lines = '';
+  for (let i = 0; i < 40; i++) {
+    lines += line({ ts: '2026-01-01T00:01:00Z', type: 'assigned', task: { id: `d${i}`, agent: `ag${i}`, goal: 'g' } });
+  }
+  appendFileSync(paths.eventsPath, lines);
+  await waitFor(() => frames(stays.text(), 'task').length === 40);
+  assert.equal(errors.mock.callCount(), 0, 'no logged errors after a disconnect');
+  assert.equal((await raw(port, 'GET', '/api/board')).status, 200);
+});
+
+test('heartbeat from createKanban arrives on an idle stream, and stops after stop()', async (t) => {
+  const paths = fixture(t);
+  writeFileSync(paths.eventsPath, '');
+  const { kb, port } = await start(t, paths, { heartbeatMs: 20 });
+  const s = await openStream(port);
+  t.after(() => s.close());
+  await waitFor(() => s.text().split(': ping\n\n').length - 1 >= 2);
+
+  kb.stop();
+  const before = s.text().length;
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(s.text().length, before, 'no pings after stop');
+});
+
+test('stop() ends every open stream so the reader sees end-of-body', async (t) => {
+  const paths = fixture(t);
+  writeFileSync(paths.eventsPath, '');
+  const { kb, port } = await start(t, paths);
+  const streams = [];
+  for (let i = 0; i < 5; i++) streams.push(await openStream(port));
+  await waitFor(() => streams.every((s) => s.text().includes('event: board')));
+
+  kb.stop();
+  const timeout = new Promise((r) => setTimeout(() => r(false), 1000));
+  const ended = await Promise.all(streams.map((s) => Promise.race([s.ended, timeout])));
+  assert.deepEqual(ended, [true, true, true, true, true]);
+  kb.server.closeAllConnections();
+});
+
+test('a stopped server stops reading the log: later appends are not served', async (t) => {
+  const paths = fixture(t);
+  writeFileSync(paths.eventsPath, '');
+  const { kb, port } = await start(t, paths);
+  kb.stop();
+  appendFileSync(paths.eventsPath, line({ ts: '2026-01-01T00:02:00Z', type: 'assigned', task: { id: 'z1', agent: 'lam', goal: 'g' } }));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(kb.board().tasks.z1, undefined);
+  kb.server.closeAllConnections();
+});
+
+test('start() twice does not double-apply the log', async (t) => {
+  const paths = fixture(t);
+  writeFileSync(paths.eventsPath, line({ ts: '2026-01-01T00:00:00Z', type: 'assigned', task: { id: 'y1', agent: 'mu', goal: 'g' } }));
+  const { kb } = await start(t, paths);
+  kb.start();
+  kb.start();
+  assert.equal(Object.keys(kb.board().tasks).length, 1);
+  assert.equal(kb.board().tasks.y1.history.length, 1);
 });
