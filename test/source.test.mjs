@@ -190,10 +190,12 @@ test('readOpenTasks builds assigned events and strips the token', () => {
   assert.equal(out[0].type, 'assigned');
   assert.ok(!Number.isNaN(Date.parse(out[0].ts)));
   assert.deepEqual(Object.keys(out[0].task).sort(),
-    ['agent', 'files', 'from', 'fromTask', 'goal', 'id', 'repo', 'role']);
+    ['agent', 'check', 'files', 'from', 'fromTask', 'goal', 'id', 'repo', 'role']);
+  assert.equal(out[0].task.check, 'npm test');
   const json = JSON.stringify(out);
   assert.ok(!json.includes('token'), 'token key leaked');
   assert.ok(!json.includes('SECRET-TOKEN-123'), 'token value leaked');
+  assert.ok(!json.includes('ctx'), 'context leaked');
   rmSync(dir, { recursive: true, force: true });
 });
 

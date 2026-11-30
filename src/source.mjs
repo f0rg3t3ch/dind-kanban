@@ -47,7 +47,7 @@ export function readEvents(eventsPath) {
 // Build one 'assigned'-shaped event per open-task record '<agent>.json'.
 // Only whitelisted fields are copied: the record holds a secret 'token'
 // that must never leave this function.
-const TASK_FIELDS = ['id', 'agent', 'role', 'repo', 'goal', 'files', 'from', 'fromTask'];
+const TASK_FIELDS = ['id', 'agent', 'role', 'repo', 'goal', 'files', 'check', 'from', 'fromTask'];
 
 export function readOpenTasks(assignDir) {
   let names;
