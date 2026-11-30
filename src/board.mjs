@@ -12,7 +12,7 @@ export function emptyBoard() {
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isKey = (v) => typeof v === 'string' && v.length > 0 && !FORBIDDEN_KEYS.has(v);
-const orNull = (v) => (v === undefined ? null : v);
+const str = (v) => (typeof v === 'string' ? v : null); // text fields keep strings only
 
 function sanitizeBoard(state) {
   if (isObject(state) && isObject(state.tasks) && isObject(state.agents)) return state;
@@ -23,13 +23,13 @@ function sanitizeBoard(state) {
 function taskFromBroker(t, ts) {
   return {
     id: t.id,
-    agent: orNull(t.agent),
-    role: orNull(t.role),
-    repo: orNull(t.repo),
-    goal: orNull(t.goal),
-    files: Array.isArray(t.files) ? [...t.files] : [],
-    from: orNull(t.from),
-    fromTask: orNull(t.fromTask),
+    agent: t.agent,
+    role: str(t.role),
+    repo: str(t.repo),
+    goal: str(t.goal),
+    files: Array.isArray(t.files) ? t.files.filter((f) => typeof f === 'string') : [],
+    from: str(t.from),
+    fromTask: str(t.fromTask),
     column: 'assigned',
     status: null,
     result: null,
@@ -99,8 +99,8 @@ export function applyEvent(state, event) {
       return transition(board, board.tasks[event.id], {
         column: event.status,
         status: event.status,
-        result: orNull(event.result),
-        open: orNull(event.open),
+        result: str(event.result),
+        open: str(event.open),
       }, ts, true);
     }
 
@@ -108,7 +108,7 @@ export function applyEvent(state, event) {
       if (!isKey(event.id) || !hasOwn(board.tasks, event.id)) return NOOP(board);
       return transition(board, board.tasks[event.id], {
         column: 'cancelled',
-        error: orNull(event.error),
+        error: str(event.error),
       }, ts, true);
     }
 

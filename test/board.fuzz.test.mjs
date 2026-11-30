@@ -139,9 +139,7 @@ test('applyEvent never mutates a frozen input, even for malformed events', () =>
   }
 });
 
-test('nested token inside goal or result must not reach state', {
-  todo: 'BUG: src/board.mjs:29 and :102 copy goal/result/open/error/role/repo as raw values, so an object carrying token is stored',
-}, () => {
+test('nested token inside goal or result must not reach state', () => {
   let s = applyEvent(emptyBoard(), {
     type: 'assigned', ts: '2026-11-30T00:00:00.000Z',
     task: { id: 't1', agent: 'a1', goal: { token: 'SECRET' } },
@@ -150,5 +148,14 @@ test('nested token inside goal or result must not reach state', {
     type: 'finished', ts: '2026-11-30T00:00:01.000Z', id: 't1', agent: 'a1',
     status: 'done', result: { token: 'SECRET' },
   }).state;
+  assert.deepEqual(tokenPaths(s), []);
+});
+
+test('files keeps only string entries', () => {
+  const s = applyEvent(emptyBoard(), {
+    type: 'assigned', ts: '2026-11-30T00:00:00.000Z',
+    task: { id: 't1', agent: 'a1', files: ['a.js', 7, { token: 'SECRET' }, null, 'b.js'] },
+  }).state;
+  assert.deepEqual(s.tasks.t1.files, ['a.js', 'b.js']);
   assert.deepEqual(tokenPaths(s), []);
 });
