@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { escapeHtml, formatAge, renderCard, renderAgent, columnOf } from '../web/render.mjs';
+import { escapeHtml, formatAge, renderCard, renderDetail, renderAgent, columnOf } from '../web/render.mjs';
 
 const NOW = Date.parse('2026-11-30T12:00:00.000Z');
 const base = {
@@ -56,7 +56,7 @@ test('renderCard has the documented structure and data attributes', () => {
   const html = renderCard({ ...base, updatedAt: '2026-11-30T11:55:00.000Z' }, NOW);
   assert.equal(
     html,
-    '<article class="card" data-id="t1" data-role="backend-agent" data-column="working">'
+    '<article class="card" tabindex="0" role="button" aria-haspopup="dialog" data-id="t1" data-role="backend-agent" data-column="working">'
     + '<div class="card-top"><span class="agent">a1</span><span class="role">backend-agent</span></div>'
     + '<p class="goal" title="Fix it">Fix it</p>'
     + '<div class="meta"><span class="repo">dind-kanban</span>'
@@ -169,7 +169,7 @@ test('renderCard tolerates null, undefined, number and array fields', () => {
     id: null, agent: undefined, role: 42, repo: null, goal: undefined,
     files: null, result: 0, error: null, updatedAt: null, column: undefined,
   }, NOW);
-  assert.match(html, /^<article class="card" data-id="" data-role="42" data-column="">/);
+  assert.match(html, /^<article class="card" tabindex="0" role="button" aria-haspopup="dialog" data-id="" data-role="42" data-column="">/);
   assert.match(html, /<p class="result">0<\/p>/);
   assert.ok(!html.includes('class="files"'), 'null files: no list');
   assert.ok(!html.includes('undefined') && !html.includes('null'), 'no literal undefined/null');
@@ -218,4 +218,87 @@ test('columnOf: unknown column is empty; invalid and missing updatedAt sort last
 test('columnOf: tasks that are not an object yield an empty list', () => {
   assert.deepEqual(columnOf({ tasks: 'xx' }, 'done'), []);
   assert.deepEqual(columnOf({ tasks: null }, 'done'), []);
+});
+
+test('renderCard is keyboard-focusable and announces a dialog', () => {
+  const html = renderCard(base, NOW);
+  assert.match(html, /^<article class="card" tabindex="0" role="button" aria-haspopup="dialog" /);
+});
+
+test('renderDetail full output for a complete task', () => {
+  const task = {
+    ...base, id: 't2', fromTask: 't1', from: 'overlord', check: 'npm test',
+    files: ['web/render.mjs'], result: 'all good', open: 'review pending',
+    history: [{ column: 'assigned', ts: '2026-11-30T11:50:00.000Z' }, { column: 'working', ts: '2026-11-30T11:55:00.000Z' }],
+  };
+  assert.equal(
+    renderDetail(task, NOW),
+    '<div class="detail" data-column="working">'
+    + '<h2 id="detail-title" class="detail-goal">Fix it</h2>'
+    + '<dl class="detail-meta">'
+    + '<dt>ID</dt><dd>t2</dd>'
+    + '<dt>Agent</dt><dd>a1</dd>'
+    + '<dt>Role</dt><dd>backend-agent</dd>'
+    + '<dt>Repo</dt><dd>dind-kanban</dd>'
+    + '<dt>Column</dt><dd>working</dd>'
+    + '<dt>From</dt><dd>overlord</dd>'
+    + '<dt>Check</dt><dd><code>npm test</code></dd>'
+    + '<dt>Parent</dt><dd><button type="button" class="detail-parent" data-open="t1">t1</button></dd>'
+    + '</dl>'
+    + '<ul class="files"><li>web/render.mjs</li></ul>'
+    + '<section class="detail-result"><h3>Result</h3><p>all good</p></section>'
+    + '<section class="detail-open"><h3>Open</h3><p>review pending</p></section>'
+    + '<ol class="detail-history">'
+    + '<li data-column="assigned">assigned <time datetime="2026-11-30T11:50:00.000Z">10m</time></li>'
+    + '<li data-column="working">working <time datetime="2026-11-30T11:55:00.000Z">5m</time></li>'
+    + '</ol>'
+    + '</div>',
+  );
+});
+
+test('renderDetail omits rows, sections and lists whose value is null or empty', () => {
+  const html = renderDetail({
+    id: 't1', goal: 'g', column: 'done', agent: '', role: null, repo: undefined,
+    from: null, check: '', fromTask: null, files: [], result: null, error: null,
+    open: '', history: [],
+  }, NOW);
+  assert.equal(
+    html,
+    '<div class="detail" data-column="done"><h2 id="detail-title" class="detail-goal">g</h2>'
+    + '<dl class="detail-meta"><dt>ID</dt><dd>t1</dd><dt>Column</dt><dd>done</dd></dl></div>',
+  );
+});
+
+test('renderDetail shows error in the result section when there is no result', () => {
+  const html = renderDetail({ ...base, result: null, error: 'boom' }, NOW);
+  assert.match(html, /<section class="detail-result"><h3>Error<\/h3><p>boom<\/p><\/section>/);
+  assert.ok(!renderDetail({ ...base, result: 'ok', error: 'boom' }, NOW).includes('boom'));
+});
+
+test('renderDetail escapes script, quotes and attribute payloads in every field', () => {
+  const p = '"><script>alert(1)</script>\' onfocus=\'x & <img src=x onerror=alert(1)>';
+  const html = renderDetail({
+    id: p, agent: p, role: p, repo: p, goal: p, column: p, from: p, check: p,
+    fromTask: p, files: [p], result: p, open: p,
+    history: [{ column: p, ts: p }],
+  }, NOW);
+  assert.ok(!html.includes('<script'), 'no script tag');
+  assert.ok(!html.includes('<img'), 'no img tag');
+  assert.deepEqual(eventAttrs(html), [], 'no event-handler attribute');
+  assert.ok(html.includes('data-open="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;&#39; onfocus=&#39;x &amp; &lt;img src=x onerror=alert(1)&gt;"'));
+  assert.ok(html.includes('<button type="button" class="detail-parent" data-open='));
+});
+
+test('renderDetail tolerates a missing task, missing fields and bad history entries', () => {
+  assert.equal(renderDetail(undefined, NOW), '<div class="detail" data-column=""><h2 id="detail-title" class="detail-goal"></h2></div>');
+  assert.equal(renderDetail(null, NOW), renderDetail({}, NOW));
+  const html = renderDetail({ id: 't', history: [null, 'x', { column: 'done', ts: 'bad' }] }, NOW);
+  assert.ok(html.includes('<li data-column="">'));
+  assert.ok(html.includes('<li data-column="done">done <time datetime="bad"></time></li>'));
+  assert.ok(!html.includes('undefined') && !html.includes('null'));
+});
+
+test('renderDetail files: non-array ignored and items escaped', () => {
+  assert.ok(!renderDetail({ ...base, files: 'a.mjs' }, NOW).includes('class="files"'));
+  assert.ok(renderDetail({ ...base, files: ['<b>x</b>'] }, NOW).includes('<ul class="files"><li>&lt;b&gt;x&lt;/b&gt;</li></ul>'));
 });
