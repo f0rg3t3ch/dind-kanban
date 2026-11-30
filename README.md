@@ -17,3 +17,18 @@ The task broker appends one JSON event per line to `events.jsonl`. The server re
 ## Test
 
     npm test
+
+## Mesh integration
+
+The board reads the event log that the mesh task broker writes. `integration/broker-events.patch`
+adds that log to the broker (`tasks.mjs` and `mesh-claude.mjs` in the stack's `agent/` folder).
+Apply it on the host, then restart the lead's `mesh-claude.mjs serve`:
+
+    cd <stack>/agent && patch -p1 < <dind-kanban>/integration/broker-events.patch
+
+Running in the dind container (Node 26 from the agent image; the state dir is mounted read-only):
+
+    docker run -d --name kanban --restart unless-stopped --user 0:0 --entrypoint node \
+      -e KANBAN_EVENTS=/stack/state/assign/events.jsonl -e KANBAN_ASSIGN_DIR=/stack/state/assign \
+      -p 7100:7100 -v /stack/workspace/lead/dind-kanban:/app:ro \
+      -v /stack/state/assign:/stack/state/assign:ro -w /app pi-agent bin/kanban.mjs

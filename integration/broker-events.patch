@@ -1,0 +1,107 @@
+diff -u orig/mesh-claude.mjs new/mesh-claude.mjs
+--- orig/mesh-claude.mjs	2026-11-30 14:08:06.601960185 +0000
++++ new/mesh-claude.mjs	2026-11-30 14:08:06.610281605 +0000
+@@ -5,7 +5,7 @@
+ //   wait:  async hook that wakes an idle session when the inbox has messages.
+ //   mcp:   stdio MCP server that gives Claude the send_message and task tools.
+ import { execFile, execFileSync } from "node:child_process";
+-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
++import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+ import { createInterface } from "node:readline";
+ import { join } from "node:path";
+ import { pathToFileURL } from "node:url";
+@@ -121,6 +121,9 @@
+ 		workspace: "/stack/workspace",
+ 		agents,
+ 		settings: () => parseEnv(readFileSync("/stack/.env", "utf8")),
++		// Read by the dind-kanban board.
++		log: (event) =>
++			appendFileSync("/stack/state/assign/events.jsonl", `${JSON.stringify({ ts: new Date().toISOString(), ...event })}\n`, { mode: 0o600 }),
+ 		restart: (agent) => {
+ 			// Compose must read the token from the settings file, as at start, not from this process.
+ 			const { MESH_TOKEN, ...env } = process.env;
+diff -u orig/mesh.test.mjs new/mesh.test.mjs
+--- orig/mesh.test.mjs	2026-11-30 14:08:06.601999459 +0000
++++ new/mesh.test.mjs	2026-11-30 14:08:06.610328293 +0000
+@@ -85,6 +85,7 @@
+ 	const env = parseEnv('ROLE_BACKEND_AGENT_KEY="k1"\nROLE_PRODUCT_OWNER_KEY=k2\nROLE_EMPTY_KEY=\nPLANNER_ROLES=product-owner\nAGENT_C_SIZE=large\n');
+ 	const restarted = [];
+ 	const reports = [];
++	const events = [];
+ 	let broken = false;
+ 	const task = createBroker({
+ 		dir,
+@@ -96,6 +97,7 @@
+ 			restarted.push(agent);
+ 		},
+ 		report: async (...report) => reports.push(report),
++		log: (event) => events.push(event),
+ 	});
+ 	const server = createMeshServer({ token: "mesh", peers: ["agent-a"], deliver() {}, task });
+ 	await new Promise((r) => server.listen(0, "127.0.0.1", r));
+@@ -156,6 +158,13 @@
+ 		assert.match(await call("lead-secret", "list_agents", {}), /agent-a \(small\) busy[\s\S]*agent-c \(large\) idle[\s\S]*product-owner \(planner\)/);
+ 		await call("lead-secret", "cancel_task", { agent: "agent-a" });
+ 		assert.equal(existsSync(join(dir, "agent-a.json")), false);
++
++		// The event log tells the board every move, and never the token.
++		assert.deepEqual(events.slice(0, 3).map((e) => e.type), ["assigned", "assign_failed", "assigned"]);
++		assert.deepEqual([...new Set(events.map((e) => e.type))].sort(), ["assign_failed", "assigned", "cancelled", "finished", "started"]);
++		assert.equal(events.find((e) => e.type === "finished").status, "done");
++		assert.equal(events.at(-1).type, "cancelled");
++		assert.ok(events.every((e) => !JSON.stringify(e).includes("token")));
+ 	} finally {
+ 		server.close();
+ 		rmSync(root, { recursive: true });
+diff -u orig/tasks.mjs new/tasks.mjs
+--- orig/tasks.mjs	2026-11-30 14:08:06.601886847 +0000
++++ new/tasks.mjs	2026-11-30 14:08:06.610187808 +0000
+@@ -125,7 +125,15 @@
+ 
+ // dir holds, per agent: <agent>.json (the open task), <agent>.env (read by Compose)
+ // and <agent>/<id>.md (mounted into the agent). restart recreates the agent's container.
+-export function createBroker({ dir, workspace, agents, settings, restart, report }) {
++// log, if given, receives each task event (never the token); a failing log never fails the task.
++export function createBroker({ dir, workspace, agents, settings, restart, report, log }) {
++	const emit = (event) => {
++		try {
++			log?.(event);
++		} catch (error) {
++			console.error("task: event log failed:", error.message);
++		}
++	};
+ 	const recordPath = (agent) => join(dir, `${agent}.json`);
+ 	const openTask = (agent) =>
+ 		existsSync(recordPath(agent)) ? JSON.parse(readFileSync(recordPath(agent), "utf8")) : null;
+@@ -233,10 +241,14 @@
+ 			const envFile = Object.entries(variables).map(([k, v]) => `${k}='${v}'\n`).join("");
+ 			writeFileSync(join(dir, `${agent}.env`), envFile, { mode: 0o600 });
+ 			writeFileSync(recordPath(agent), JSON.stringify(task, null, 2), { mode: 0o600 });
++			const { token: _token, ...visible } = task;
++			emit({ type: "assigned", task: visible });
+ 			try {
+ 				await restart(agent);
++				emit({ type: "started", id: task.id, agent });
+ 			} catch (error) {
+ 				close(agent, task.id);
++				emit({ type: "assign_failed", id: task.id, agent, error: error.message });
+ 				console.error(`task: restart of ${agent} failed:`, error);
+ 				refuse(`could not restart ${agent}, task not assigned: ${error.message}`, 500);
+ 			}
+@@ -257,6 +269,8 @@
+ 			const to = task.from !== "lead" && openTask(task.from)?.id === task.fromTask ? task.from : "lead";
+ 			await report(to, name, text);
+ 			close(name, task.id);
++			const { result, open } = REPORT_FIELD;
++			emit({ type: "finished", id: task.id, agent: name, status: args.status, result: args.result.slice(0, result), open: args.open.slice(0, open) });
+ 			return `Report sent to ${to}. Your task is closed: stop here.`;
+ 		},
+ 
+@@ -266,6 +280,7 @@
+ 			const task = openTask(args.agent);
+ 			if (!task) refuse(`${args.agent} has no open task`, 409);
+ 			close(args.agent, task.id);
++			emit({ type: "cancelled", id: task.id, agent: args.agent });
+ 			try {
+ 				await restart(args.agent);
+ 			} catch (error) {
