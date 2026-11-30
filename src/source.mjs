@@ -68,7 +68,12 @@ export function readOpenTasks(assignDir) {
     if (typeof record.id !== 'string') continue;
     const task = {};
     for (const key of TASK_FIELDS) {
-      if (record[key] !== undefined) task[key] = record[key];
+      const value = record[key];
+      if (key === 'files') {
+        if (Array.isArray(value)) task.files = value.filter((f) => typeof f === 'string');
+      } else if (typeof value === 'string') {
+        task[key] = value;
+      }
     }
     out.push({ ts: new Date().toISOString(), type: 'assigned', task });
   }
