@@ -417,7 +417,7 @@ test('the real web/ serves favicon.svg as image/svg+xml', async (t) => {
   assert.equal(r.headers['content-type'], 'image/svg+xml; charset=utf-8');
 });
 
-test('a file whose name starts with ".." is served from web/', { todo: 'BUG: src/server.mjs:111 rel.startsWith("..") rejects a legal file such as ..x.css' }, async (t) => {
+test('a file whose name starts with ".." is served from web/', async (t) => {
   const paths = fixture(t);
   const web = tempWeb(t, { 'index.html': '<!doctype html>', '..x.css': 'a{}' });
   const { port } = await start(t, paths, { webDir: web });
@@ -425,7 +425,7 @@ test('a file whose name starts with ".." is served from web/', { todo: 'BUG: src
   assert.equal(r.status, 200);
 });
 
-test('a trailing slash after a file name is 404', { todo: 'BUG: src/server.mjs:109 path.resolve drops the trailing slash, so /index.html/ serves the file' }, async (t) => {
+test('a trailing slash after a file name is 404', async (t) => {
   const paths = fixture(t);
   const web = tempWeb(t, { 'index.html': '<!doctype html>' });
   const { port } = await start(t, paths, { webDir: web });
