@@ -28,6 +28,8 @@ class FakeEl {
     this.listeners = new Map();
     this.style = {};
     this.rect = null;
+    this.focused = false;
+    this.showCount = 0;
     const self = this;
     this.dataset = new Proxy({}, {
       get: (_, p) => self.attrs.get(`data-${kebab(String(p))}`),
@@ -81,7 +83,40 @@ class FakeEl {
     this.listeners.set(type, (this.listeners.get(type) ?? []).filter((f) => f !== fn));
   }
 
-  dispatch(type) { for (const fn of [...(this.listeners.get(type) ?? [])]) fn({ type }); }
+  // Fires an event at this element and bubbles it up through the parents, as the DOM does.
+  // init adds fields such as key; the returned event shows whether preventDefault was called.
+  dispatch(type, init = {}) {
+    const evt = {
+      type,
+      target: this,
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; },
+      ...init,
+    };
+    for (let n = this; n; n = n.parent) {
+      for (const fn of [...(n.listeners.get(type) ?? [])]) fn(evt);
+    }
+    return evt;
+  }
+
+  // Dialog and focus behaviour, enough for app.js: open state as an attribute, 'close' fired on close.
+  get open() { return this.attrs.has('open'); }
+  showModal() { this.showCount += 1; this.attrs.set('open', ''); }
+  close() {
+    if (!this.open) return;
+    this.attrs.delete('open');
+    this.dispatch('close');
+  }
+  focus() { this.focused = true; }
+
+  // Nearest ancestor-or-self matching a simple selector chain, as Element.closest does.
+  closest(sel) {
+    const parts = sel.trim().split(/\s+/).map(compound);
+    for (let n = this; n && n.tag !== '#document'; n = n.parent) {
+      if (matchesChain(n, parts)) return n;
+    }
+    return null;
+  }
 }
 
 function serialize(el) {
@@ -164,7 +199,8 @@ function selectorAll(root, sel) {
 const FIXTURE = `<span id="conn"></span><div id="agents"></div>
 <div id="network"><div class="net-wrap"></div></div>
 <main id="board">${COLUMNS.map((c) => `<section class="column" data-column="${c}">`
-  + `<h2>${c}</h2><span class="count">0</span><div class="cards"></div></section>`).join('')}</main>`;
+  + `<h2>${c}</h2><span class="count">0</span><div class="cards"></div></section>`).join('')}</main>
+<dialog id="detail"><button type="button" class="detail-close">&times;</button><div class="detail-body"></div></dialog>`;
 
 function makeDocument() {
   const root = new FakeEl('#document');
@@ -204,9 +240,16 @@ globalThis.setInterval = (fn, ms) => {
 };
 globalThis.clearInterval = () => {};
 
+const winListeners = new Map();
 globalThis.window = {
   matchMedia: () => ({ get matches() { return reduceMotion; } }),
+  location: { hash: '' },
+  addEventListener(type, fn) {
+    if (!winListeners.has(type)) winListeners.set(type, []);
+    winListeners.get(type).push(fn);
+  },
 };
+const fireWindow = (type) => { for (const fn of winListeners.get(type) ?? []) fn({ type }); };
 
 class FakeEventSource {
   static CONNECTING = 0;
@@ -252,11 +295,13 @@ after(() => {
 let caseNo = 0;
 
 // Fresh document, fakes and module instance per test. app.js runs its side effects on import.
-async function boot() {
+async function boot({ hash = '' } = {}) {
   timers = [];
   intervals = [];
   sources = [];
   reduceMotion = true;
+  winListeners.clear();
+  globalThis.window.location = { hash };
   globalThis.document = makeDocument();
   await import(`../web/app.js?case=${++caseNo}`);
   return { doc: globalThis.document };
@@ -545,5 +590,213 @@ test('with reduced motion, a column change does not animate', async () => {
 
   assert.equal(cardsIn(doc, 'done')[0].classList.contains('moving'), false);
   assert.equal(pending(MOVE_FALLBACK_MS).length, 0);
+});
+
+// ---- task details dialog --------------------------------------------------------------------
+
+const dialogOf = (doc) => doc.getElementById('detail');
+const cardById = (doc, id) => doc.querySelectorAll('#board .card').find((c) => c.dataset.id === id);
+const goalIn = (doc) => dialogOf(doc).querySelector('.detail-goal').textContent;
+const hashOf = () => globalThis.window.location.hash;
+const setHash = (h) => { globalThis.window.location.hash = h; };
+const clickEl = (el) => el.dispatch('click');
+const keyOn = (el, key) => el.dispatch('keydown', { key });
+
+// Boots with two tasks in working and a live stream, then opens the first card by click.
+async function bootWithOpenTask(tasks = [T({ id: 't1', goal: 'Alpha goal' })], opts) {
+  const made = await boot(opts);
+  const es = sources[0];
+  openStream(es);
+  send(es, 'board', board(tasks));
+  return made;
+}
+
+test('clicking a card opens its task in the details dialog and sets the task hash', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha goal' })]);
+  const dlg = dialogOf(doc);
+  assert.equal(dlg.open, false);
+
+  clickEl(cardById(doc, 't1'));
+  assert.equal(dlg.open, true);
+  assert.equal(dlg.showCount, 1);
+  assert.equal(goalIn(doc), 'Alpha goal');
+  assert.equal(hashOf(), '#task=t1');
+});
+
+test('a click on the column chrome, not a card, does not open the dialog', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1' })]);
+  clickEl(section(doc, 'working').querySelector('h2'));
+  assert.equal(dialogOf(doc).open, false);
+  assert.equal(hashOf(), '');
+});
+
+test('Enter and Space open a focused card and prevent the default; other keys do nothing', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha goal' })]);
+  const dlg = dialogOf(doc);
+  const card = cardById(doc, 't1');
+
+  const other = keyOn(card, 'a');
+  assert.equal(other.defaultPrevented, false);
+  assert.equal(dlg.open, false);
+
+  const enter = keyOn(card, 'Enter');
+  assert.equal(enter.defaultPrevented, true);
+  assert.equal(dlg.open, true);
+  clickEl(dlg.querySelector('.detail-close'));
+
+  const space = keyOn(card, ' ');
+  assert.equal(space.defaultPrevented, true);
+  assert.equal(dlg.open, true);
+  assert.equal(goalIn(doc), 'Alpha goal');
+});
+
+test('the close button and a click on the backdrop close the dialog; clicks inside the body do not', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha goal' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+
+  clickEl(dlg.querySelector('.detail-goal'));
+  clickEl(dlg.querySelector('.detail-meta dt'));
+  assert.equal(dlg.open, true, 'a click inside the body keeps the dialog open');
+
+  clickEl(dlg.querySelector('.detail-close'));
+  assert.equal(dlg.open, false, '× closes it');
+
+  clickEl(cardById(doc, 't1'));
+  dlg.dispatch('click'); // a click on the dialog element itself is the backdrop
+  assert.equal(dlg.open, false, 'backdrop click closes it');
+});
+
+test('closing the dialog clears the task hash and focuses the card that was open', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+  clickEl(dlg.querySelector('.detail-close'));
+  assert.equal(hashOf(), '');
+  assert.equal(cardById(doc, 't1').focused, true);
+
+  clickEl(cardById(doc, 't1'));
+  dlg.close(); // as Esc does natively
+  assert.equal(hashOf(), '');
+  assert.equal(dlg.open, false);
+});
+
+test('a parent button in the details opens the parent task in the same dialog', async () => {
+  const { doc } = await bootWithOpenTask([
+    T({ id: 't1', goal: 'Parent goal' }),
+    T({ id: 't2', goal: 'Child goal', fromTask: 't1' }),
+  ]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't2'));
+  assert.equal(goalIn(doc), 'Child goal');
+
+  const parent = dlg.querySelector('.detail-parent');
+  assert.equal(parent.dataset.open, 't1');
+  clickEl(parent);
+  assert.equal(goalIn(doc), 'Parent goal');
+  assert.equal(dlg.showCount, 1, 'an open dialog is not shown twice');
+  assert.equal(hashOf(), '#task=t1');
+});
+
+test('a parent button whose task is not on the board leaves the dialog as it is', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't2', goal: 'Child goal', fromTask: 'gone' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't2'));
+  clickEl(dlg.querySelector('.detail-parent'));
+  assert.equal(dlg.open, true);
+  assert.equal(goalIn(doc), 'Child goal');
+  assert.equal(hashOf(), '#task=t2');
+});
+
+test('a task event re-renders the open dialog; one for another task does not', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Old goal' }), T({ id: 't9', goal: 'Other' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+  const es = sources[0];
+
+  send(es, 'task', { task: T({ id: 't1', goal: 'New goal', column: 'done', result: 'Shipped it' }) });
+  assert.equal(dlg.open, true);
+  assert.equal(goalIn(doc), 'New goal');
+  assert.equal(dlg.querySelector('.detail').dataset.column, 'done');
+  assert.equal(dlg.querySelector('.detail-result p').textContent, 'Shipped it');
+
+  send(es, 'task', { task: T({ id: 't9', goal: 'Elsewhere' }) });
+  assert.equal(goalIn(doc), 'New goal', 'an unrelated task does not touch the dialog');
+});
+
+test('a board event that drops the open task closes the dialog and clears the hash', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha goal' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+
+  send(sources[0], 'board', board([T({ id: 't2' })]));
+  assert.equal(dlg.open, false);
+  assert.equal(hashOf(), '');
+});
+
+test('a hash naming a task opens it once the first board arrives, and is kept', async () => {
+  const { doc } = await boot({ hash: '#task=t2' });
+  const dlg = dialogOf(doc);
+  const es = sources[0];
+  openStream(es);
+  assert.equal(dlg.open, false, 'nothing to open before the board');
+
+  send(es, 'board', board([T({ id: 't1', goal: 'One' }), T({ id: 't2', goal: 'Two' })]));
+  assert.equal(dlg.open, true);
+  assert.equal(goalIn(doc), 'Two');
+  assert.equal(hashOf(), '#task=t2');
+
+  send(es, 'board', board([T({ id: 't1', goal: 'One' }), T({ id: 't2', goal: 'Two!' })]));
+  assert.equal(dlg.showCount, 1, 'later boards do not reopen the dialog');
+  assert.equal(goalIn(doc), 'Two!');
+});
+
+test('a hash naming an unknown task is ignored on the first board', async () => {
+  const { doc } = await boot({ hash: '#task=ghost' });
+  openStream(sources[0]);
+  send(sources[0], 'board', board([T({ id: 't1' })]));
+  assert.equal(dialogOf(doc).open, false);
+});
+
+test('hashchange opens the task it names, ids round-trip, and other hashes are ignored', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'One' }), T({ id: 'a/b c', goal: 'Slash' })]);
+  const dlg = dialogOf(doc);
+
+  setHash(`#task=${encodeURIComponent('a/b c')}`);
+  fireWindow('hashchange');
+  assert.equal(dlg.open, true);
+  assert.equal(goalIn(doc), 'Slash');
+
+  setHash('#other');
+  fireWindow('hashchange');
+  assert.equal(goalIn(doc), 'Slash', 'a non-task hash changes nothing');
+
+  setHash('#task=ghost');
+  fireWindow('hashchange');
+  assert.equal(goalIn(doc), 'Slash', 'an unknown task changes nothing');
+
+  setHash('#task=t1');
+  fireWindow('hashchange');
+  assert.equal(goalIn(doc), 'One');
+  assert.equal(dlg.showCount, 1, 'switching tasks reuses the open dialog');
+});
+
+test('a card click sets an encoded hash, and the echo of that hash does not re-render', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 'a/b c', goal: 'Slash' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 'a/b c'));
+  assert.equal(hashOf(), '#task=a%2Fb%20c');
+
+  dlg.querySelector('.detail-goal').textContent = 'touched';
+  fireWindow('hashchange');
+  assert.equal(dlg.querySelector('.detail-goal').textContent, 'touched', 'same task: no re-render');
+});
+
+test('task text in the details dialog is escaped', async () => {
+  const evil = `<img src=x onerror="alert('x')"><script>alert(1)</script> & "q" javascript:alert(1)`;
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: evil, result: '"><svg onload=alert(3)>' })]);
+  clickEl(cardById(doc, 't1'));
+  assertNoInjectedMarkup(doc);
+  assert.equal(goalIn(doc), evil, 'the goal shows as plain text');
 });
 

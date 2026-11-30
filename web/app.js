@@ -1,6 +1,6 @@
 // Browser client: loads the board over SSE, renders it, and animates cards live.
 // All markup comes from render.mjs, which escapes every value. Task text is never assigned raw.
-import { renderCard, renderAgent, columnOf, formatAge } from './render.mjs';
+import { renderCard, renderAgent, renderDetail, columnOf, formatAge } from './render.mjs';
 import { renderNetwork } from './network.mjs';
 
 const MOVE_MS = 400;
@@ -8,6 +8,7 @@ const FLASH_MS = 1000;
 const RETRY_MS = 3000;
 const AGE_MS = 15000;
 const STREAM_URL = '/api/stream';
+const HASH_PREFIX = '#task=';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -17,6 +18,11 @@ let state = { tasks: {}, agents: {} };
 const conn = document.getElementById('conn');
 const agentsEl = document.getElementById('agents');
 const netWrap = document.querySelector('#network .net-wrap');
+const boardEl = document.getElementById('board');
+const detailEl = document.getElementById('detail');
+const detailBody = detailEl.querySelector('.detail-body');
+let openId = null; // id of the task shown in the details dialog, or null
+let firstBoard = true;
 const cols = new Map();
 for (const colEl of document.querySelectorAll('#board section.column[data-column]')) {
   cols.set(colEl.dataset.column, colEl);
@@ -141,12 +147,47 @@ function flash(el) {
   setTimeout(off, FLASH_MS + 100); // fallback when animations are disabled
 }
 
+// The task id in the URL hash (#task=<id>), or null.
+function hashTaskId() {
+  const h = window.location.hash ?? '';
+  if (!h.startsWith(HASH_PREFIX)) return null;
+  try {
+    return decodeURIComponent(h.slice(HASH_PREFIX.length));
+  } catch {
+    return null;
+  }
+}
+
+// Show a task in the details dialog and point the URL hash at it. Unknown ids are ignored.
+function openTask(id) {
+  const task = state.tasks[id];
+  if (!task) return;
+  openId = id;
+  detailBody.innerHTML = renderDetail(task, Date.now());
+  if (!detailEl.open) detailEl.showModal();
+  window.location.hash = HASH_PREFIX + encodeURIComponent(id);
+}
+
+// Keep an open dialog in step with its task: re-render it, or close it if the task is gone.
+function refreshDetail() {
+  if (openId === null || !detailEl.open) return;
+  const task = state.tasks[openId];
+  if (task) detailBody.innerHTML = renderDetail(task, Date.now());
+  else detailEl.close();
+}
+
 function applyBoard(data) {
   state = {
     tasks: isObject(data.tasks) ? data.tasks : {},
     agents: isObject(data.agents) ? data.agents : {},
   };
   renderAll();
+  refreshDetail();
+  if (firstBoard) {
+    firstBoard = false;
+    const id = hashTaskId();
+    if (id !== null) openTask(id);
+  }
 }
 
 // One task changed: update state, then move or patch only that card.
@@ -178,6 +219,7 @@ function applyTask(data) {
   renderAgents();
   updateTitle();
   renderNetworkView();
+  refreshDetail();
 }
 
 function updateAges() {
@@ -222,6 +264,43 @@ function connect() {
     }
   });
 }
+
+// Opening: clicks and Enter/Space on a card, and links inside the dialog (parent task).
+boardEl.addEventListener('click', (e) => {
+  const card = e.target.closest('.card');
+  if (card) openTask(card.dataset.id);
+});
+
+boardEl.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const card = e.target.closest('.card');
+  if (!card) return;
+  e.preventDefault();
+  openTask(card.dataset.id);
+});
+
+// Closing: the × button or a click on the backdrop (the dialog itself). Esc closes natively.
+detailEl.addEventListener('click', (e) => {
+  const link = e.target.closest('[data-open]');
+  if (link) {
+    openTask(link.dataset.open);
+  } else if (e.target === detailEl || e.target.closest('.detail-close')) {
+    detailEl.close();
+  }
+});
+
+// However the dialog closed, drop the task hash and return focus to the card.
+detailEl.addEventListener('close', () => {
+  const id = openId;
+  openId = null;
+  if ((window.location.hash ?? '').startsWith(HASH_PREFIX)) window.location.hash = '';
+  if (id !== null) findCard(id)?.focus();
+});
+
+window.addEventListener('hashchange', () => {
+  const id = hashTaskId();
+  if (id !== null && id !== openId) openTask(id);
+});
 
 setConn('connecting');
 renderAll();
