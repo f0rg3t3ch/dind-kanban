@@ -1,0 +1,219 @@
+// Browser client: loads the board over SSE, renders it, and animates cards live.
+// All markup comes from render.mjs, which escapes every value. Task text is never assigned raw.
+import { renderCard, renderAgent, columnOf, formatAge } from './render.mjs';
+
+const MOVE_MS = 400;
+const FLASH_MS = 1000;
+const RETRY_MS = 3000;
+const AGE_MS = 15000;
+const STREAM_URL = '/api/stream';
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// In-memory board state, replaced on every 'board' event.
+let state = { tasks: {}, agents: {} };
+
+const conn = document.getElementById('conn');
+const agentsEl = document.getElementById('agents');
+const cols = new Map();
+for (const colEl of document.querySelectorAll('#board section.column[data-column]')) {
+  cols.set(colEl.dataset.column, colEl);
+}
+
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function setConn(name) {
+  conn.dataset.state = name;
+  conn.textContent = name;
+}
+
+function parse(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function refreshCounts() {
+  for (const [name, colEl] of cols) {
+    colEl.querySelector('.count').textContent = String(columnOf(state, name).length);
+  }
+}
+
+function renderAgents() {
+  agentsEl.innerHTML = Object.keys(state.agents)
+    .sort()
+    .map((name) => {
+      const taskId = state.agents[name]?.taskId;
+      const task = taskId ? state.tasks[taskId] ?? null : null;
+      return renderAgent(name, task);
+    })
+    .join('');
+}
+
+function updateTitle() {
+  document.title = `Mesh Kanban (${columnOf(state, 'working').length} working)`;
+}
+
+// Full render: every column's cards, counts, agents and title.
+function renderAll() {
+  const now = Date.now();
+  for (const [name, colEl] of cols) {
+    colEl.querySelector('.cards').innerHTML = columnOf(state, name)
+      .map((t) => renderCard(t, now))
+      .join('');
+  }
+  refreshCounts();
+  renderAgents();
+  updateTitle();
+}
+
+function findCard(id) {
+  for (const el of document.querySelectorAll('#board .card')) {
+    if (el.dataset.id === id) return el;
+  }
+  return null;
+}
+
+// Build a card element from renderCard's markup via a <template>.
+function buildCard(task) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = renderCard(task, Date.now());
+  return tpl.content.firstElementChild;
+}
+
+// Insert a card at its sorted position (columnOf order) in its column.
+function insertCard(task) {
+  const colEl = cols.get(task.column);
+  if (!colEl) return null;
+  const container = colEl.querySelector('.cards');
+  const list = columnOf(state, task.column);
+  const idx = list.findIndex((t) => t.id === task.id);
+  const nextId = idx >= 0 && idx < list.length - 1 ? list[idx + 1].id : null;
+  const next = nextId === null
+    ? null
+    : [...container.children].find((c) => c.dataset.id === nextId) ?? null;
+  const el = buildCard(task);
+  container.insertBefore(el, next);
+  return el;
+}
+
+// FLIP: el is already in its new place; slide it from oldRect to there.
+function animateMove(el, oldRect) {
+  if (reduceMotion()) return;
+  const newRect = el.getBoundingClientRect();
+  const dx = oldRect.left - newRect.left;
+  const dy = oldRect.top - newRect.top;
+  if (dx === 0 && dy === 0) return;
+
+  el.classList.add('moving');
+  el.style.transition = 'none';
+  el.style.transform = `translate(${dx}px, ${dy}px)`;
+  void el.getBoundingClientRect(); // force reflow at the old spot
+  el.style.transition = `transform ${MOVE_MS}ms ease`;
+  el.style.transform = '';
+
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    el.classList.remove('moving');
+    el.style.transition = '';
+    el.style.transform = '';
+    el.removeEventListener('transitionend', finish);
+  };
+  el.addEventListener('transitionend', finish);
+  setTimeout(finish, MOVE_MS + 100);
+}
+
+function flash(el) {
+  el.classList.add('flash');
+  const off = () => el.classList.remove('flash');
+  el.addEventListener('animationend', off, { once: true });
+  setTimeout(off, FLASH_MS + 100); // fallback when animations are disabled
+}
+
+function applyBoard(data) {
+  state = {
+    tasks: isObject(data.tasks) ? data.tasks : {},
+    agents: isObject(data.agents) ? data.agents : {},
+  };
+  renderAll();
+}
+
+// One task changed: update state, then move or patch only that card.
+function applyTask(data) {
+  if (isObject(data.agents)) state.agents = data.agents;
+
+  const task = data.task;
+  if (!isObject(task) || typeof task.id !== 'string') {
+    renderAgents();
+    return;
+  }
+
+  const id = task.id;
+  const oldEl = findCard(id);
+  const oldRect = oldEl ? oldEl.getBoundingClientRect() : null;
+  const oldCol = oldEl ? oldEl.dataset.column : null;
+
+  state.tasks[id] = task;
+  oldEl?.remove();
+
+  const el = insertCard(task);
+  if (el) {
+    flash(el);
+    if (oldRect && oldCol !== task.column) animateMove(el, oldRect);
+  }
+
+  refreshCounts();
+  renderAgents();
+  updateTitle();
+}
+
+function updateAges() {
+  const now = Date.now();
+  for (const el of document.querySelectorAll('#board .card .age')) {
+    el.textContent = formatAge(el.getAttribute('datetime'), now);
+  }
+}
+
+let es = null;
+let retryTimer = null;
+
+function scheduleReconnect() {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(connect, RETRY_MS);
+}
+
+function connect() {
+  es = new EventSource(STREAM_URL);
+
+  es.addEventListener('open', () => setConn('live'));
+
+  es.addEventListener('board', (e) => {
+    setConn('live');
+    const data = parse(e.data);
+    if (isObject(data)) applyBoard(data);
+  });
+
+  es.addEventListener('task', (e) => {
+    const data = parse(e.data);
+    if (isObject(data)) applyTask(data);
+  });
+
+  es.addEventListener('error', () => {
+    if (es.readyState === EventSource.CLOSED) {
+      setConn('offline');
+      es.close();
+      scheduleReconnect();
+    } else if (es.readyState === EventSource.CONNECTING) {
+      setConn('connecting');
+    }
+  });
+}
+
+setConn('connecting');
+renderAll();
+connect();
+setInterval(updateAges, AGE_MS);
