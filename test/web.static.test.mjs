@@ -87,7 +87,7 @@ test('index.html: #board has a section.column[data-column] for each of the 5 col
   }
 });
 
-test('index.html: #conn announces changes (aria-live or role=status)', { todo: 'BUG: web/index.html:13 #conn has no aria-live or role=status, so connection changes are not announced' }, () => {
+test('index.html: #conn announces changes (aria-live or role=status)', () => {
   const m = htmlNoComments.match(/<span\b[^>]*\sid="conn"[^>]*>/);
   assert.ok(m, 'missing #conn');
   assert.ok(/\saria-live=/.test(m[0]) || /\srole="status"/.test(m[0]), m[0]);
