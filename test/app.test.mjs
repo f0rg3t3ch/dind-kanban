@@ -800,3 +800,208 @@ test('task text in the details dialog is escaped', async () => {
   assert.equal(goalIn(doc), evil, 'the goal shows as plain text');
 });
 
+// ---- task details dialog: edge cases --------------------------------------------------------
+
+test('clicking card B while card A is open swaps the body and hash without a second showModal', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha' }), T({ id: 't2', goal: 'Beta' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+  clickEl(cardById(doc, 't2'));
+  assert.equal(dlg.showCount, 1, 'the dialog is shown once');
+  assert.equal(dlg.open, true);
+  assert.equal(goalIn(doc), 'Beta');
+  assert.equal(dlg.querySelectorAll('.detail').length, 1, 'one body, not two');
+  assert.equal(hashOf(), '#task=t2');
+});
+
+test('a click or Enter/Space on a child of a card opens that card; Enter/Space are prevented there', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha' })]);
+  const dlg = dialogOf(doc);
+
+  clickEl(cardById(doc, 't1').querySelector('.goal'));
+  assert.equal(dlg.open, true);
+  assert.equal(hashOf(), '#task=t1');
+  clickEl(dlg.querySelector('.detail-close'));
+
+  const age = cardById(doc, 't1').querySelector('.age');
+  const evt = keyOn(age, 'Enter');
+  assert.equal(evt.defaultPrevented, true);
+  assert.equal(dlg.open, true);
+  assert.equal(goalIn(doc), 'Alpha');
+});
+
+test('Enter and Space inside the open dialog do not reopen, re-render or prevent default', async () => {
+  const { doc } = await bootWithOpenTask([
+    T({ id: 't1', goal: 'Alpha' }),
+    T({ id: 't2', goal: 'Beta', fromTask: 't1' }),
+  ]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't2'));
+  const body = dlg.querySelector('.detail-goal');
+  for (const key of ['Enter', ' ']) {
+    assert.equal(keyOn(body, key).defaultPrevented, false, `${JSON.stringify(key)} is left to the browser`);
+  }
+  assert.equal(dlg.showCount, 1);
+  assert.equal(dlg.open, true);
+  assert.equal(goalIn(doc), 'Beta');
+  assert.equal(hashOf(), '#task=t2');
+});
+
+test('malformed or wrong-case task hashes on load open nothing and do not throw', async () => {
+  for (const hash of ['#task=%E0%A4%A', '#task=', '#TASK=t1', '#task', 'task=t1']) {
+    const { doc } = await boot({ hash });
+    openStream(sources[0]);
+    send(sources[0], 'board', board([T({ id: 't1' })]));
+    assert.equal(dialogOf(doc).open, false, `${JSON.stringify(hash)} opens nothing`);
+  }
+});
+
+test('hashchange to a malformed or wrong-case hash leaves the open dialog as it is', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha' }), T({ id: 't2', goal: 'Beta' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+  for (const h of ['#task=%E0%A4%A', '#task=', '#TASK=t2']) {
+    setHash(h);
+    fireWindow('hashchange');
+    assert.equal(goalIn(doc), 'Alpha', `${JSON.stringify(h)} changes nothing`);
+  }
+  assert.equal(dlg.open, true);
+  assert.equal(dlg.showCount, 1);
+});
+
+test('task ids with #, &, %, spaces, unicode, quotes and markup round-trip through the hash', async () => {
+  const id = `a#b&c%d e/é"'<script>x</script>`;
+  const { doc } = await bootWithOpenTask([T({ id, goal: 'Odd' }), T({ id: 'plain', goal: 'Plain' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, id));
+  assert.equal(hashOf(), `#task=${encodeURIComponent(id)}`);
+  assert.equal(goalIn(doc), 'Odd');
+  assertNoInjectedMarkup(doc);
+
+  clickEl(dlg.querySelector('.detail-close'));
+  setHash(`#task=${encodeURIComponent(id)}`);
+  fireWindow('hashchange');
+  assert.equal(dlg.open, true, 'the encoded hash reopens it');
+  assert.equal(goalIn(doc), 'Odd');
+  assert.equal(dlg.showCount, 2);
+});
+
+test('closing and reopening the same card shows it again and sets the hash again', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+  dlg.close();
+  assert.equal(hashOf(), '');
+  clickEl(cardById(doc, 't1'));
+  assert.equal(dlg.open, true);
+  assert.equal(dlg.showCount, 2);
+  assert.equal(hashOf(), '#task=t1');
+});
+
+test('a reconnect keeps the open dialog open and re-renders it from the new board', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Old' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+  const es = sources[0];
+
+  es.readyState = FakeEventSource.CLOSED;
+  es.emit('error');
+  const retry = pending(RETRY_MS);
+  assert.equal(retry.length, 1, 'one reconnect is scheduled');
+  fire(retry[0]);
+  assert.equal(sources.length, 2, 'a new stream is opened');
+
+  const es2 = sources[1];
+  openStream(es2);
+  send(es2, 'board', board([T({ id: 't1', goal: 'New' })]));
+  assert.equal(dlg.open, true, 'still open after reconnect');
+  assert.equal(dlg.showCount, 1);
+  assert.equal(goalIn(doc), 'New');
+  assert.equal(hashOf(), '#task=t1');
+});
+
+test('a task event before the first board opens nothing; the hash opens the task on the board', async () => {
+  const { doc } = await boot({ hash: '#task=t2' });
+  const dlg = dialogOf(doc);
+  const es = sources[0];
+  openStream(es);
+  send(es, 'task', { task: T({ id: 't2', goal: 'Early' }) });
+  assert.equal(dlg.open, false);
+
+  send(es, 'board', board([T({ id: 't1', goal: 'One' }), T({ id: 't2', goal: 'Two' })]));
+  assert.equal(dlg.open, true);
+  assert.equal(goalIn(doc), 'Two', 'the board version is shown');
+  assert.equal(hashOf(), '#task=t2');
+});
+
+test('a task moving column while open keeps the dialog, its hash, its focus and shows the error', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha', column: 'working' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+  send(sources[0], 'task', {
+    task: T({ id: 't1', goal: 'Alpha', column: 'blocked', status: 'blocked', error: 'stuck' }),
+  });
+  assert.equal(dlg.open, true);
+  assert.equal(hashOf(), '#task=t1');
+  assert.equal(dlg.querySelector('.detail').dataset.column, 'blocked');
+  assert.equal(cardById(doc, 't1').dataset.column, 'blocked');
+  assert.equal(dlg.querySelector('.detail-result h3').textContent, 'Error');
+  assert.equal(cardById(doc, 't1').focused, false, 'focus is not moved while the dialog stays open');
+});
+
+test('after its card is removed, the task reopens neither from its stale hash nor from a later task event', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha' }), T({ id: 't2' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+  send(sources[0], 'board', board([T({ id: 't2' })]));
+  assert.equal(dlg.open, false);
+  assert.equal(hashOf(), '');
+
+  setHash('#task=t1');
+  fireWindow('hashchange');
+  assert.equal(dlg.open, false, 'an unknown task does not open');
+
+  send(sources[0], 'task', { task: T({ id: 't1', goal: 'Back' }) });
+  assert.equal(dlg.open, false, 'a task event does not reopen the dialog');
+});
+
+test('a task event with bad JSON or no task object leaves the open dialog alone', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+  const es = sources[0];
+  dlg.querySelector('.detail-goal').textContent = 'touched';
+
+  send(es, 'task', '{"task": {"id": ');
+  send(es, 'task', 'null');
+  send(es, 'task', { task: null });
+  send(es, 'task', { task: 'not-an-object' });
+  assert.equal(dlg.open, true);
+  assert.equal(dlg.querySelector('.detail-goal').textContent, 'touched', 'no re-render');
+  assert.equal(hashOf(), '#task=t1');
+});
+
+test('hash cleared to empty (Back) closes the open dialog', { todo: 'BUG: web/app.js:302 hashchange ignores a null id, so an empty hash (Back) leaves the dialog open' }, async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha' })]);
+  const dlg = dialogOf(doc);
+  clickEl(cardById(doc, 't1'));
+  setHash('');
+  fireWindow('hashchange');
+  assert.equal(dlg.open, false);
+});
+
+test('the ages in the open dialog refresh on the 15s tick', { todo: 'BUG: web/app.js:225 updateAges only rewrites #board .card .age, so dialog history ages go stale' }, async () => {
+  const fiveMinAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+  const { doc } = await bootWithOpenTask([
+    T({ id: 't1', history: [{ column: 'working', ts: fiveMinAgo }] }),
+  ]);
+  clickEl(cardById(doc, 't1'));
+  const time = dialogOf(doc).querySelector('.detail-history time');
+  assert.equal(time.textContent, '5m');
+
+  time.textContent = 'stale';
+  const tick = intervals.find((t) => t.ms === AGE_MS);
+  assert.ok(tick, 'updateAges runs every 15s');
+  tick.fn();
+  assert.equal(time.textContent, '5m');
+});
