@@ -208,3 +208,192 @@ test('readEvents ignores an unterminated trailing line', () => {
   assert.deepEqual(readEvents(p).map((e) => e.type), ['a']);
   rmSync(dir, { recursive: true, force: true });
 });
+
+test('an empty events file gives no events from readEvents or start', (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  writeFileSync(p, '');
+  const seen = [];
+  const src = createSource({ eventsPath: p, assignDir: dir, onEvent: (e) => seen.push(e), intervalMs: INTERVAL });
+  t.after(() => src.stop());
+  assert.deepEqual(readEvents(p), []);
+  src.start();
+  assert.deepEqual(seen, []);
+});
+
+test('JSON values that are not objects are skipped', (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  writeFileSync(p, '"str"\n5\ntrue\n{"type":"ok"}\n');
+  assert.deepEqual(readEvents(p).map((e) => e.type), ['ok']);
+});
+
+test('a complete JSON line without its newline is held back, as start() does', (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  writeFileSync(p, line({ type: 'a' }) + '{"type":"b"}');
+  assert.deepEqual(readEvents(p).map((e) => e.type), ['a']);
+});
+
+test('CRLF line endings are parsed by readEvents and by start()', async (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  writeFileSync(p, '{"type":"a"}\r\n{"type":"b"}\r\n');
+  assert.deepEqual(readEvents(p).map((e) => e.type), ['a', 'b']);
+  const seen = [];
+  const src = createSource({ eventsPath: p, assignDir: dir, onEvent: (e) => seen.push(e), intervalMs: INTERVAL });
+  t.after(() => src.stop());
+  src.start();
+  appendFileSync(p, '{"type":"c"}\r\n');
+  await waitFor(() => seen.length === 3);
+  assert.deepEqual(seen.map((e) => e.type), ['a', 'b', 'c']);
+});
+
+test('a huge line is emitted intact, including when it arrives in two halves', async (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  const big = line({ type: 'x', goal: 'g'.repeat(1_000_000) });
+  const half = Math.floor(big.length / 2);
+  writeFileSync(p, '');
+  const seen = [];
+  const src = createSource({ eventsPath: p, assignDir: dir, onEvent: (e) => seen.push(e), intervalMs: INTERVAL });
+  t.after(() => src.stop());
+  src.start();
+  appendFileSync(p, big.slice(0, half));
+  await sleep(5 * INTERVAL);
+  assert.deepEqual(seen, []);
+  appendFileSync(p, big.slice(half));
+  await waitFor(() => seen.length === 1);
+  assert.equal(seen[0].goal.length, 1_000_000);
+  assert.equal(readEvents(p)[0].goal.length, 1_000_000);
+});
+
+test('a partial line left over when the file is truncated is discarded, not joined', async (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  writeFileSync(p, '{"type":"ha');
+  const seen = [];
+  const src = createSource({ eventsPath: p, assignDir: dir, onEvent: (e) => seen.push(e), intervalMs: INTERVAL });
+  t.after(() => src.stop());
+  src.start();
+  writeFileSync(p, '');
+  await sleep(5 * INTERVAL); // let a poll see the shrink before the new data arrives
+  appendFileSync(p, line({ type: 'fresh' }));
+  await waitFor(() => seen.length === 1);
+  assert.deepEqual(seen.map((e) => e.type), ['fresh']);
+});
+
+test('a file deleted while tailing does not crash; a new shorter file is read from the top', async (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  writeFileSync(p, line({ type: 'a' }) + line({ type: 'b' }));
+  const seen = [];
+  const src = createSource({ eventsPath: p, assignDir: dir, onEvent: (e) => seen.push(e), intervalMs: INTERVAL });
+  t.after(() => src.stop());
+  src.start();
+  rmSync(p);
+  await sleep(5 * INTERVAL);
+  writeFileSync(p, line({ type: 'c' }));
+  await waitFor(() => seen.length === 3);
+  assert.deepEqual(seen.map((e) => e.type), ['a', 'b', 'c']);
+});
+
+test('a file replaced by a larger one is read from the top', { todo: 'BUG: src/source.mjs:91 rotation is detected only when the file shrinks; a larger replacement is read from the old offset and its first lines are lost' }, async (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  writeFileSync(p, line({ type: 'a' }) + line({ type: 'b' }));
+  const seen = [];
+  const src = createSource({ eventsPath: p, assignDir: dir, onEvent: (e) => seen.push(e), intervalMs: INTERVAL });
+  t.after(() => src.stop());
+  src.start();
+  assert.equal(seen.length, 2);
+  writeFileSync(p, line({ type: 'c', goal: 'x'.repeat(40) }) + line({ type: 'd' }) + line({ type: 'e' }));
+  await sleep(10 * INTERVAL);
+  assert.deepEqual(seen.map((e) => e.type), ['a', 'b', 'c', 'd', 'e']);
+});
+
+test('readOpenTasks skips records whose id is not a string, and non-object JSON', (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'a.json'), JSON.stringify({ id: 5, agent: 'a' }));
+  writeFileSync(join(dir, 'b.json'), '[]');
+  writeFileSync(join(dir, 'c.json'), 'null');
+  writeFileSync(join(dir, 'd.json'), JSON.stringify({ id: 'ok', agent: 'd' }));
+  const out = readOpenTasks(dir);
+  assert.deepEqual(out.map((e) => e.task.id), ['ok']);
+});
+
+test('readOpenTasks returns records in file-name order', (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'zed.json'), JSON.stringify({ id: 'z', agent: 'zed' }));
+  writeFileSync(join(dir, 'amy.json'), JSON.stringify({ id: 'a', agent: 'amy' }));
+  assert.deepEqual(readOpenTasks(dir).map((e) => e.task.id), ['a', 'z']);
+});
+
+test('stop() without start() and a second stop() do not throw', (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  const src = createSource({ eventsPath: p, assignDir: dir, onEvent() {}, intervalMs: INTERVAL });
+  t.after(() => src.stop());
+  assert.doesNotThrow(() => src.stop());
+  src.start();
+  assert.doesNotThrow(() => { src.stop(); src.stop(); });
+});
+
+test('start() twice does not double-emit', async (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  writeFileSync(p, line({ type: 'a' }));
+  const seen = [];
+  const src = createSource({ eventsPath: p, assignDir: dir, onEvent: (e) => seen.push(e), intervalMs: INTERVAL });
+  t.after(() => src.stop());
+  src.start();
+  src.start();
+  appendFileSync(p, line({ type: 'b' }));
+  await waitFor(() => seen.length === 2);
+  await sleep(5 * INTERVAL);
+  assert.deepEqual(seen.map((e) => e.type), ['a', 'b']);
+});
+
+test('start() after stop() resumes without re-emitting old events', async (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  writeFileSync(p, line({ type: 'a' }));
+  const seen = [];
+  const src = createSource({ eventsPath: p, assignDir: dir, onEvent: (e) => seen.push(e), intervalMs: INTERVAL });
+  t.after(() => src.stop());
+  src.start();
+  src.start();
+  appendFileSync(p, line({ type: 'b' }));
+  await waitFor(() => seen.length === 2);
+  assert.deepEqual(seen.map((e) => e.type), ['a', 'b']);
+});
+
+test('start/stop/start/stop, with a double start, leaves no timer behind', (t) => {
+  const dir = tmp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = join(dir, 'events.jsonl');
+  writeFileSync(p, line({ type: 'a' }));
+  const modUrl = new URL('../src/source.mjs', import.meta.url).href;
+  const script = `
+    import { createSource } from ${JSON.stringify(modUrl)};
+    const s = createSource({ eventsPath: ${JSON.stringify(p)}, assignDir: ${JSON.stringify(dir)}, onEvent() {}, intervalMs: 20 });
+    s.start(); s.start(); s.stop();
+    s.start(); s.stop(); s.stop();
+  `;
+  const res = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 5000 });
+  assert.equal(res.signal, null, 'process was killed: a timer is still running');
+  assert.equal(res.status, 0, String(res.stderr));
+});

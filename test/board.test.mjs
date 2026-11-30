@@ -248,3 +248,117 @@ test('a non-array files value becomes an empty array', () => {
   const { task } = applyEvent(emptyBoard(), assigned(T0, { files: 'a.js' }));
   assert.deepEqual(task.files, []);
 });
+
+test('finished before started lands in done with history assigned -> done', () => {
+  const { state, task } = run([
+    assigned(T0),
+    { ts: T1, type: 'finished', id: 't1', agent: 'alpha', status: 'done', result: 'early', open: null },
+  ]);
+  assert.equal(task.column, 'done');
+  assert.deepEqual(task.history, [
+    { column: 'assigned', ts: T0 },
+    { column: 'done', ts: T1 },
+  ]);
+  assert.equal(state.agents.alpha.taskId, null);
+});
+
+test('a repeated started does not add a second working entry to history', () => {
+  const { task } = run([
+    assigned(T0),
+    { ts: T1, type: 'started', id: 't1', agent: 'alpha' },
+    { ts: T2, type: 'started', id: 't1', agent: 'alpha' },
+  ]);
+  assert.equal(task.column, 'working');
+  assert.equal(task.updatedAt, T2);
+  assert.deepEqual(task.history, [
+    { column: 'assigned', ts: T0 },
+    { column: 'working', ts: T1 },
+  ]);
+});
+
+test('a new assigned for a busy agent does not free the old task when it finishes', () => {
+  let { state } = run([assigned(T0)]);
+  state = applyEvent(state, assigned(T1, { id: 't2' })).state;
+  assert.deepEqual(state.agents.alpha, { taskId: 't2' });
+  const fin = applyEvent(state, { ts: T2, type: 'finished', id: 't1', agent: 'alpha', status: 'done' });
+  assert.equal(fin.task.column, 'done');
+  assert.deepEqual(fin.state.agents.alpha, { taskId: 't2' }, 'alpha must stay on t2');
+  const fin2 = applyEvent(fin.state, { ts: T2, type: 'finished', id: 't2', agent: 'alpha', status: 'done' });
+  assert.deepEqual(fin2.state.agents.alpha, { taskId: null });
+});
+
+test('cancelling or failing an old task leaves the agent on its new task', () => {
+  let { state } = run([assigned(T0)]);
+  state = applyEvent(state, assigned(T1, { id: 't2' })).state;
+  const c = applyEvent(state, { ts: T2, type: 'cancelled', id: 't1', agent: 'alpha' });
+  assert.deepEqual(c.state.agents.alpha, { taskId: 't2' });
+  const f = applyEvent(c.state, { ts: T2, type: 'assign_failed', id: 't1', agent: 'alpha', error: 'x' });
+  assert.deepEqual(f.state.agents.alpha, { taskId: 't2' });
+});
+
+test('a duplicate assigned for another agent does not reserve that agent', () => {
+  const { state } = run([
+    assigned(T0),
+    assigned(T1, { agent: 'beta' }),
+  ]);
+  assert.equal(state.tasks.t1.agent, 'alpha');
+  assert.deepEqual(state.agents, { alpha: { taskId: 't1' } });
+});
+
+test('Object prototype names are ordinary ids and agents, not lookups', () => {
+  const empty = emptyBoard();
+  for (const id of ['toString', 'constructor', 'hasOwnProperty']) {
+    const r = applyEvent(empty, { ts: T1, type: 'started', id, agent: 'x' });
+    assert.equal(r.task, null, id);
+  }
+  const { state, task } = run([assigned(T0, { id: 'hasOwnProperty', agent: 'toString' })]);
+  assert.equal(task.id, 'hasOwnProperty');
+  assert.deepEqual(state.agents.toString, { taskId: 'hasOwnProperty' });
+  assert.equal(Object.getPrototypeOf(state.tasks), Object.prototype);
+});
+
+test('token and unknown fields on lifecycle events never reach state', () => {
+  const { state } = run([
+    assigned(T0),
+    { ts: T1, type: 'started', id: 't1', agent: 'alpha', token: 'SECRET-TOKEN', extra: 'XYZ' },
+    { ts: T2, type: 'finished', id: 't1', agent: 'alpha', status: 'done', result: 'ok', token: 'SECRET-TOKEN', extra: 'XYZ' },
+  ]);
+  const json = JSON.stringify(state);
+  assert.ok(!json.includes('SECRET-TOKEN'));
+  assert.ok(!json.includes('XYZ'));
+});
+
+test('an event without ts still creates the task and reserves the agent', () => {
+  const { state, task } = applyEvent(emptyBoard(), { type: 'assigned', task: brokerTask() });
+  assert.equal(task.id, 't1');
+  assert.deepEqual(state.agents, { alpha: { taskId: 't1' } });
+});
+
+test('a new task starts with null status, result, open, error', () => {
+  const { task } = applyEvent(emptyBoard(), assigned());
+  for (const key of ['status', 'result', 'open', 'error']) assert.equal(task[key], null, key);
+});
+
+test('BUG probe: an assigned event with no task object is ignored', { todo: 'BUG: src/board.mjs:68 assigned falls back to the event itself when task is missing' }, () => {
+  const r = applyEvent(emptyBoard(), { ts: T0, type: 'assigned', id: 'flat', agent: 'alpha' });
+  assert.equal(r.task, null);
+  assert.deepEqual(r.state.tasks, {});
+});
+
+test('BUG probe: a late started does not move a done task back to working', { todo: 'BUG: src/board.mjs:84 started is accepted after finished and regresses done to working' }, () => {
+  const { task } = run([
+    assigned(T0),
+    { ts: T1, type: 'finished', id: 't1', agent: 'alpha', status: 'done' },
+    { ts: T2, type: 'started', id: 't1', agent: 'alpha' },
+  ]);
+  assert.equal(task.column, 'done');
+});
+
+test('BUG probe: a late cancelled does not overwrite a done task', { todo: 'BUG: src/board.mjs:108 cancelled is accepted after finished and overwrites done' }, () => {
+  const { task } = run([
+    assigned(T0),
+    { ts: T1, type: 'finished', id: 't1', agent: 'alpha', status: 'done' },
+    { ts: T2, type: 'cancelled', id: 't1', agent: 'alpha' },
+  ]);
+  assert.equal(task.column, 'done');
+});
