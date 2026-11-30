@@ -1,89 +1,139 @@
-/* Mesh Kanban: layout and look. No framework, no web fonts. */
+/* Mesh Kanban: look and motion. Dark first, light via prefers-color-scheme.
+   No web fonts, no images, no external stylesheets. Every colour is a token on :root. */
+
+/* ---------- Tokens: dark (default) ---------- */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
-  --bg: #f4f5f7;
-  --surface: #ffffff;
-  --text: #1d2026;
-  --muted: #6b7280;
-  --border: #e2e5ea;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 2px 8px rgb(0 0 0 / 0.06);
-  --chip: #eceef2;
-  --chip-busy: #e0ecff;
-  --chip-busy-text: #1e4fa3;
-  --accent-busy: #2563eb;
+  --bg: #0b0d12;
+  --glow-a: rgb(96 165 250 / 0.14);
+  --glow-b: rgb(167 139 250 / 0.12);
+  --surface: #161a22;
+  --glass: rgb(22 26 34 / 0.62);
+  --card: #1d222c;
+  --chip: rgb(255 255 255 / 0.06);
+  --border: rgb(255 255 255 / 0.09);
+  --text: #e7e9ee;
+  --muted: #8b93a4;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.25);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.3), 0 16px 32px rgb(0 0 0 / 0.4);
+  --chip-busy: rgb(251 191 36 / 0.12);
+  --chip-busy-text: #fcd34d;
+  --accent-busy: #fbbf24;
 
-  /* column accents */
-  --c-assigned: #8b5cf6;
-  --c-working: #2563eb;
-  --c-done: #16a34a;
-  --c-blocked: #dc2626;
-  --c-cancelled: #6b7280;
-
-  /* connection dot */
-  --live: #16a34a;
-  --connecting: #d97706;
-  --offline: #dc2626;
-
-  --flash: #fde68a;
-  --radius: 10px;
-  --gap: 12px;
-  --gutter: 16px;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f1115;
-    --surface: #181b22;
-    --text: #e6e8ec;
-    --muted: #9aa3b2;
-    --border: #2a2f3a;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 10px rgb(0 0 0 / 0.3);
-    --chip: #222632;
-    --chip-busy: #1c2d4a;
-    --chip-busy-text: #9cc2ff;
-    --accent-busy: #60a5fa;
-
-    --c-assigned: #a78bfa;
-    --c-working: #60a5fa;
-    --c-done: #4ade80;
-    --c-blocked: #f87171;
-    --c-cancelled: #9aa3b2;
-
-    --live: #4ade80;
-    --connecting: #fbbf24;
-    --offline: #f87171;
-
-    --flash: #854d0e;
-  }
-}
-
-:root[data-theme="dark"] {
-  --bg: #0f1115;
-  --surface: #181b22;
-  --text: #e6e8ec;
-  --muted: #9aa3b2;
-  --border: #2a2f3a;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 10px rgb(0 0 0 / 0.3);
-  --chip: #222632;
-  --chip-busy: #1c2d4a;
-  --chip-busy-text: #9cc2ff;
-  --accent-busy: #60a5fa;
-
-  --c-assigned: #a78bfa;
-  --c-working: #60a5fa;
+  /* column accents: assigned blue, working amber, done green, blocked red, cancelled slate */
+  --c-assigned: #60a5fa;
+  --c-working: #fbbf24;
   --c-done: #4ade80;
   --c-blocked: #f87171;
-  --c-cancelled: #9aa3b2;
+  --c-cancelled: #94a3b8;
 
+  /* connection dot */
   --live: #4ade80;
   --connecting: #fbbf24;
   --offline: #f87171;
 
-  --flash: #854d0e;
+  /* agent network */
+  --net-down-a: #60a5fa;
+  --net-down-b: #a78bfa;
+  --net-up-a: #4ade80;
+  --net-up-b: #2dd4bf;
+  --net-lead: #c4b5fd;
+  --net-glow: rgb(96 165 250 / 0.7);
+
+  --flash: rgb(251 191 36 / 0.35);
+  --radius: 14px;
+  --radius-sm: 10px;
+  --gap: 12px;
+  --gutter: 16px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
+/* ---------- Tokens: light, from the OS setting unless data-theme says otherwise ---------- */
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+
+    --bg: #f2f4f8;
+    --glow-a: rgb(37 99 235 / 0.10);
+    --glow-b: rgb(124 58 237 / 0.08);
+    --surface: #ffffff;
+    --glass: rgb(255 255 255 / 0.72);
+    --card: #ffffff;
+    --chip: rgb(15 23 42 / 0.05);
+    --border: rgb(15 23 42 / 0.09);
+    --text: #111827;
+    --muted: #5b6475;
+    --shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 6px 20px rgb(15 23 42 / 0.06);
+    --shadow-lift: 0 2px 4px rgb(15 23 42 / 0.08), 0 14px 30px rgb(15 23 42 / 0.12);
+    --chip-busy: #fef3c7;
+    --chip-busy-text: #92400e;
+    --accent-busy: #d97706;
+
+    --c-assigned: #2563eb;
+    --c-working: #d97706;
+    --c-done: #16a34a;
+    --c-blocked: #dc2626;
+    --c-cancelled: #64748b;
+
+    --live: #16a34a;
+    --connecting: #d97706;
+    --offline: #dc2626;
+
+    --net-down-a: #2563eb;
+    --net-down-b: #7c3aed;
+    --net-up-a: #16a34a;
+    --net-up-b: #0d9488;
+    --net-lead: #7c3aed;
+    --net-glow: rgb(37 99 235 / 0.5);
+
+    --flash: rgb(251 191 36 / 0.35);
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f2f4f8;
+  --glow-a: rgb(37 99 235 / 0.10);
+  --glow-b: rgb(124 58 237 / 0.08);
+  --surface: #ffffff;
+  --glass: rgb(255 255 255 / 0.72);
+  --card: #ffffff;
+  --chip: rgb(15 23 42 / 0.05);
+  --border: rgb(15 23 42 / 0.09);
+  --text: #111827;
+  --muted: #5b6475;
+  --shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 6px 20px rgb(15 23 42 / 0.06);
+  --shadow-lift: 0 2px 4px rgb(15 23 42 / 0.08), 0 14px 30px rgb(15 23 42 / 0.12);
+  --chip-busy: #fef3c7;
+  --chip-busy-text: #92400e;
+  --accent-busy: #d97706;
+
+  --c-assigned: #2563eb;
+  --c-working: #d97706;
+  --c-done: #16a34a;
+  --c-blocked: #dc2626;
+  --c-cancelled: #64748b;
+
+  --live: #16a34a;
+  --connecting: #d97706;
+  --offline: #dc2626;
+
+  --net-down-a: #2563eb;
+  --net-down-b: #7c3aed;
+  --net-up-a: #16a34a;
+  --net-up-b: #0d9488;
+  --net-lead: #7c3aed;
+  --net-glow: rgb(37 99 235 / 0.5);
+
+  --flash: rgb(251 191 36 / 0.35);
+}
+
+/* ---------- Base ---------- */
 
 *,
 *::before,
@@ -96,20 +146,29 @@ body {
   margin: 0;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font);
-  font-size: 15px;
-  line-height: 1.4;
   min-height: 100vh;
   padding: var(--gutter);
   display: flex;
   flex-direction: column;
   gap: var(--gap);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(60rem 36rem at 8% -12%, var(--glow-a), transparent 60%),
+    radial-gradient(48rem 30rem at 102% 4%, var(--glow-b), transparent 60%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Header */
+/* ---------- Header ---------- */
 
 .top {
   display: flex;
@@ -120,29 +179,40 @@ body {
 
 .top h1 {
   margin: 0;
-  font-size: 1.25rem;
-  font-weight: 650;
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  background: linear-gradient(90deg, var(--text) 30%, var(--c-assigned));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .conn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.85rem;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--chip);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .conn::before {
   content: "";
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--muted);
-  display: inline-block;
+  flex-shrink: 0;
 }
 
 .conn[data-state="live"]::before {
   background: var(--live);
+  animation: pulse 2s ease-out infinite;
 }
 
 .conn[data-state="connecting"]::before {
@@ -153,7 +223,17 @@ body {
   background: var(--offline);
 }
 
-/* Agent strip */
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--live) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
+/* ---------- Agent strip ---------- */
 
 .agents {
   display: flex;
@@ -170,12 +250,13 @@ body {
   flex-direction: column;
   min-width: 0;
   max-width: 220px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   border-radius: 999px;
   background: var(--chip);
   border: 1px solid var(--border);
   font-size: 0.85rem;
   line-height: 1.2;
+  transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
 }
 
 #agents .agent-name {
@@ -203,7 +284,154 @@ body {
   color: var(--chip-busy-text);
 }
 
-/* Board: five equal columns; horizontal scroll under 900px */
+/* ---------- Agent network (SVG) ---------- */
+
+.network {
+  margin: 0;
+  padding: 12px 16px 14px;
+}
+
+.network h2 {
+  margin: 0 0 8px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+svg.net {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+  overflow: visible;
+}
+
+svg.net text {
+  font-family: var(--font);
+}
+
+/* Gradients: the stops take their colour from the tokens */
+#net-grad-down .stop-a {
+  stop-color: var(--net-down-a);
+}
+
+#net-grad-down .stop-b {
+  stop-color: var(--net-down-b);
+}
+
+#net-grad-up .stop-a {
+  stop-color: var(--net-up-a);
+}
+
+#net-grad-up .stop-b {
+  stop-color: var(--net-up-b);
+}
+
+/* Edges: faint by default, bright and flowing when active */
+svg.net path.edge {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.25;
+  transition: opacity 0.4s ease, stroke-width 0.4s ease;
+}
+
+svg.net path.edge[data-active="true"] {
+  opacity: 1;
+  stroke-width: 3;
+  stroke-dasharray: 6 10;
+  animation: net-flow 1.2s linear infinite;
+  filter: drop-shadow(0 0 4px var(--net-glow));
+}
+
+@keyframes net-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+
+svg.net text.edge-count {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Node colour: --node is set from the state, then used by the core stroke and the halo */
+svg.net g.node {
+  --node: var(--muted);
+}
+
+svg.net [data-state="idle"] {
+  --node: var(--muted);
+}
+
+svg.net [data-state="assigned"] {
+  --node: var(--c-assigned);
+}
+
+svg.net [data-state="working"] {
+  --node: var(--c-working);
+}
+
+svg.net [data-state="blocked"] {
+  --node: var(--c-blocked);
+}
+
+svg.net [data-kind="lead"] {
+  --node: var(--net-lead);
+}
+
+svg.net .node-core {
+  fill: var(--card);
+  stroke: var(--node);
+  stroke-width: 2;
+  transition: stroke 0.3s ease;
+}
+
+svg.net [data-kind="lead"] .node-core,
+svg.net .node-core[data-kind="lead"] {
+  stroke-width: 3;
+  filter: drop-shadow(0 0 6px var(--net-lead));
+}
+
+svg.net .node-halo {
+  fill: var(--node, var(--muted));
+  opacity: 0.14;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+svg.net g.node[data-state="working"] .node-halo,
+svg.net .node-halo[data-state="working"] {
+  animation: net-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes net-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.26;
+  }
+}
+
+svg.net .node-label {
+  fill: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+svg.net .node-sub {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+/* ---------- Board ---------- */
 
 .board {
   display: grid;
@@ -213,30 +441,62 @@ body {
   flex: 1;
 }
 
-.column {
-  --accent: var(--muted);
+/* Glass panels: solid surface first, frosted glass where backdrop-filter exists */
+.column,
+.network {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-top: 4px solid var(--accent);
+  box-shadow: var(--shadow);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .column,
+  .network {
+    background: var(--glass);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+  }
+}
+
+.column {
+  --accent: var(--muted);
+  border-top: 3px solid var(--accent);
   border-radius: var(--radius);
-  padding: 10px;
+  padding: 12px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
-.column[data-column="assigned"] { --accent: var(--c-assigned); }
-.column[data-column="working"] { --accent: var(--c-working); }
-.column[data-column="done"] { --accent: var(--c-done); }
-.column[data-column="blocked"] { --accent: var(--c-blocked); }
-.column[data-column="cancelled"] { --accent: var(--c-cancelled); }
+.column[data-column="assigned"] {
+  --accent: var(--c-assigned);
+}
+
+.column[data-column="working"] {
+  --accent: var(--c-working);
+}
+
+.column[data-column="done"] {
+  --accent: var(--c-done);
+}
+
+.column[data-column="blocked"] {
+  --accent: var(--c-blocked);
+}
+
+.column[data-column="cancelled"] {
+  --accent: var(--c-cancelled);
+}
 
 .column h2 {
   margin: 0;
   padding: 2px 4px;
-  font-size: 0.9rem;
+  font-size: 0.78rem;
   font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--accent);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -244,29 +504,33 @@ body {
 }
 
 .count {
-  min-width: 1.6em;
-  padding: 1px 7px;
+  min-width: 1.7em;
+  padding: 1px 8px;
   border-radius: 999px;
-  background: var(--chip);
-  color: var(--muted);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 650;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .cards {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-height: 2rem;
 }
 
-/* Cards */
+/* ---------- Cards ---------- */
 
 .card {
-  background: var(--bg);
+  --accent: var(--muted);
+  position: relative;
+  background: var(--card);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
   box-shadow: var(--shadow);
   padding: 10px 12px;
   display: flex;
@@ -274,10 +538,59 @@ body {
   gap: 6px;
   min-width: 0;
   overflow-wrap: anywhere;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lift);
+}
+
+.card[data-column="assigned"] {
+  --accent: var(--c-assigned);
+}
+
+.card[data-column="working"] {
+  --accent: var(--c-working);
+}
+
+.card[data-column="done"] {
+  --accent: var(--c-done);
+}
+
+.card[data-column="blocked"] {
+  --accent: var(--c-blocked);
+}
+
+.card[data-column="cancelled"] {
+  --accent: var(--c-cancelled);
 }
 
 .card.moving {
   will-change: transform;
+}
+
+/* Working cards breathe with a soft accent ring */
+.card[data-column="working"]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 1px var(--c-working);
+  opacity: 0;
+  pointer-events: none;
+  animation: working-ring 2.4s ease-out infinite;
+}
+
+@keyframes working-ring {
+  0% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.06);
+  }
 }
 
 .card-top {
@@ -289,7 +602,7 @@ body {
 }
 
 .card .agent {
-  font-weight: 600;
+  font-weight: 650;
   font-size: 0.85rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -299,7 +612,7 @@ body {
 
 .card .role {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -309,6 +622,7 @@ body {
 .goal {
   margin: 0;
   font-size: 0.9rem;
+  line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -321,7 +635,8 @@ body {
   justify-content: space-between;
   gap: 8px;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
   min-width: 0;
 }
 
@@ -349,14 +664,13 @@ body {
 }
 
 /* Files list on a card: one truncated monospace line per path */
-
 .card .files {
   list-style: none;
   margin: 0;
   padding: 0;
   color: var(--muted);
-  font-family: ui-monospace, monospace;
-  font-size: 0.75rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
   min-width: 0;
 }
 
@@ -367,15 +681,13 @@ body {
   min-width: 0;
 }
 
-/* Planner subtask: a child card, indented with a dashed rail */
-
+/* Planner subtask: a child card, indented, with a dashed accent rail */
 .card.sub {
-  margin-left: 10px;
-  border-left: 2px dashed var(--accent, var(--muted));
+  margin-left: 12px;
+  border-left-style: dashed;
 }
 
 /* Role tint: a small accent on the role label */
-
 .card[data-role="backend-agent"] .role {
   color: var(--c-working);
 }
@@ -385,7 +697,6 @@ body {
 }
 
 /* Result tint follows the column outcome */
-
 .card[data-column="done"] .result {
   color: var(--c-done);
 }
@@ -395,7 +706,6 @@ body {
 }
 
 /* Flash on change: a ~1s highlight */
-
 .card.flash {
   animation: flash 1s ease-out;
 }
@@ -405,11 +715,11 @@ body {
     background: var(--flash);
   }
   to {
-    background: var(--bg);
+    background: var(--card);
   }
 }
 
-/* Narrow screens: columns scroll sideways */
+/* ---------- Narrow screens: columns scroll sideways ---------- */
 
 @media (max-width: 899px) {
   .board {
@@ -427,12 +737,19 @@ body {
   }
 }
 
+/* ---------- Reduced motion: no animation or transition at all ---------- */
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation: none !important;
     transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .card:hover {
+    transform: none;
   }
 
   .card.moving {
@@ -441,7 +758,7 @@ body {
 
   /* Static highlight in place of the flash animation */
   .card.flash {
-    outline: 2px solid var(--accent, var(--muted));
+    outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
 }
