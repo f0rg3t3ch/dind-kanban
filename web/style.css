@@ -431,6 +431,50 @@ svg.net .node-sub {
   font-size: 11px;
 }
 
+/* Chart container: reserve height so the panel does not jump while empty */
+.net-wrap {
+  width: 100%;
+  min-height: 200px;
+  margin: 0 auto;
+}
+
+/* Legend: centred row under the chart, wraps on narrow screens */
+.net-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.net-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.net-legend li::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.net-legend li[data-dir="down"]::before {
+  background: linear-gradient(90deg, var(--net-down-a), var(--net-down-b));
+}
+
+.net-legend li[data-dir="up"]::before {
+  background: linear-gradient(90deg, var(--net-up-a), var(--net-up-b));
+}
+
 /* ---------- Board ---------- */
 
 .board {
