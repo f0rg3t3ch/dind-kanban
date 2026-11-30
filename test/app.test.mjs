@@ -981,7 +981,7 @@ test('a task event with bad JSON or no task object leaves the open dialog alone'
   assert.equal(hashOf(), '#task=t1');
 });
 
-test('hash cleared to empty (Back) closes the open dialog', { todo: 'BUG: web/app.js:302 hashchange ignores a null id, so an empty hash (Back) leaves the dialog open' }, async () => {
+test('hash cleared to empty (Back) closes the open dialog', async () => {
   const { doc } = await bootWithOpenTask([T({ id: 't1', goal: 'Alpha' })]);
   const dlg = dialogOf(doc);
   clickEl(cardById(doc, 't1'));
@@ -990,7 +990,7 @@ test('hash cleared to empty (Back) closes the open dialog', { todo: 'BUG: web/ap
   assert.equal(dlg.open, false);
 });
 
-test('the ages in the open dialog refresh on the 15s tick', { todo: 'BUG: web/app.js:225 updateAges only rewrites #board .card .age, so dialog history ages go stale' }, async () => {
+test('the ages in the open dialog refresh on the 15s tick', async () => {
   const fiveMinAgo = new Date(Date.now() - 5 * 60_000).toISOString();
   const { doc } = await bootWithOpenTask([
     T({ id: 't1', history: [{ column: 'working', ts: fiveMinAgo }] }),
@@ -1004,4 +1004,20 @@ test('the ages in the open dialog refresh on the 15s tick', { todo: 'BUG: web/ap
   assert.ok(tick, 'updateAges runs every 15s');
   tick.fn();
   assert.equal(time.textContent, '5m');
+});
+
+test('a 15s tick keeps focus in the open dialog: the focused control is not re-rendered', async () => {
+  const fiveMinAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+  const { doc } = await bootWithOpenTask([
+    T({ id: 't1', history: [{ column: 'working', ts: fiveMinAgo }] }),
+  ]);
+  clickEl(cardById(doc, 't1'));
+  const dlg = dialogOf(doc);
+  const btn = dlg.querySelector('.detail-close');
+  btn.focus();
+
+  intervals.find((t) => t.ms === AGE_MS).fn();
+  assert.equal(dlg.querySelector('.detail-close'), btn, 'the same control is still in the dialog');
+  assert.equal(btn.focused, true, 'focus stays on the control');
+  assert.equal(dlg.querySelector('.detail-history time').textContent, '5m');
 });
