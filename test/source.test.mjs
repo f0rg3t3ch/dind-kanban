@@ -305,7 +305,7 @@ test('a file deleted while tailing does not crash; a new shorter file is read fr
   assert.deepEqual(seen.map((e) => e.type), ['a', 'b', 'c']);
 });
 
-test('a file replaced by a larger one is read from the top', { todo: 'BUG: src/source.mjs:91 rotation is detected only when the file shrinks; a larger replacement is read from the old offset and its first lines are lost' }, async (t) => {
+test('a file replaced by a larger one is read from the top', async (t) => {
   const dir = tmp();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const p = join(dir, 'events.jsonl');
