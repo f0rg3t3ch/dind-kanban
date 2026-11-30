@@ -227,6 +227,10 @@ function updateAges() {
   for (const el of document.querySelectorAll('#board .card .age')) {
     el.textContent = formatAge(el.getAttribute('datetime'), now);
   }
+  // Only the times are rewritten: re-rendering the dialog would steal focus from its controls.
+  for (const el of document.querySelectorAll('#detail .detail-history time')) {
+    el.textContent = formatAge(el.getAttribute('datetime'), now);
+  }
   renderNetworkView();
 }
 
@@ -298,6 +302,11 @@ detailEl.addEventListener('close', () => {
 });
 
 window.addEventListener('hashchange', () => {
+  const h = window.location.hash ?? '';
+  if (h === '' || h === '#') {
+    if (detailEl.open) detailEl.close(); // an empty hash (Back) closes the dialog
+    return;
+  }
   const id = hashTaskId();
   if (id !== null && id !== openId) openTask(id);
 });
