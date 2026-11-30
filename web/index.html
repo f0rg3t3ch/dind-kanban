@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mesh Kanban</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Mesh Kanban</h1>
+    <span id="conn" class="conn" data-state="connecting">connecting</span>
+  </header>
+
+  <section id="agents" class="agents" aria-label="Agents"></section>
+
+  <main id="board" class="board">
+    <section class="column" data-column="assigned">
+      <h2>Assigned <span class="count">0</span></h2>
+      <div class="cards"></div>
+    </section>
+    <section class="column" data-column="working">
+      <h2>Working <span class="count">0</span></h2>
+      <div class="cards"></div>
+    </section>
+    <section class="column" data-column="done">
+      <h2>Done <span class="count">0</span></h2>
+      <div class="cards"></div>
+    </section>
+    <section class="column" data-column="blocked">
+      <h2>Blocked <span class="count">0</span></h2>
+      <div class="cards"></div>
+    </section>
+    <section class="column" data-column="cancelled">
+      <h2>Cancelled <span class="count">0</span></h2>
+      <div class="cards"></div>
+    </section>
+  </main>
+
+  <!--
+    Card markup (rendered by app.js, shown here as a sample only):
+
+    <article class="card" data-id="t-001" data-role="backend-agent">
+      <div class="card-top">
+        <span class="agent">agent-a</span>
+        <span class="role">backend-agent</span>
+      </div>
+      <p class="goal">Add the rate limiter to the API gateway</p>
+      <div class="meta">
+        <span class="repo">dind-kanban</span>
+        <time class="age" datetime="2026-11-30T14:20:00Z">10m</time>
+      </div>
+      <p class="result">Branch kb/limiter pushed</p>
+    </article>
+  -->
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
