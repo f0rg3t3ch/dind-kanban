@@ -28,6 +28,11 @@ const nodeSub = (svg, name) => {
 };
 const counts = (svg) => [...svg.matchAll(/<text class="edge-count"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
 
+// Every value is escaped, so each "<...>" token is a real tag and its attribute names are the only "name="" pairs.
+const eventAttrs = (html) => (html.match(/<[^>]*>/g) || [])
+  .flatMap((tag) => [...tag.matchAll(/\s([a-zA-Z-:]+)="/g)].map((m) => m[1]))
+  .filter((name) => /^on/i.test(name));
+
 test('bad state never throws and still draws the lead', () => {
   const bad = [
     undefined, null, 'x', 42, [],
@@ -142,4 +147,92 @@ test('every value is escaped; no raw markup or hex colours leak', () => {
   assert.ok(svg.includes('&lt;img src=y onerror=alert(1)&gt;&amp;'));
   assert.ok(svg.includes('x&quot;&lt;img'));
   assert.ok(!/#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b/.test(svg), 'no hex colour');
+});
+
+const coords = (svg) => [...svg.matchAll(/transform="translate\(([^,]*),([^)]*)\)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+
+test('empty state draws only the lead, with no edges', () => {
+  for (const s of [{}, { tasks: {}, agents: {} }]) {
+    const svg = renderNetwork(s, NOW);
+    assert.deepEqual(nodes(svg).map((n) => n.name), ['lead']);
+    assert.deepEqual(paths(svg), []);
+    assert.deepEqual(counts(svg), []);
+    assert.equal(nodeSub(svg, 'lead'), '0 active');
+    assert.match(svg, /aria-label="Network: lead, 0 agents, 0 active tasks"/);
+  }
+});
+
+test('one agent sits centred under the lead, with finite coordinates', () => {
+  const svg = renderNetwork({ agents: { solo: { taskId: null } } }, NOW);
+  assert.deepEqual(coords(svg), [[360, 60], [360, 220]]);
+  assert.ok(!/NaN|Infinity|undefined/.test(svg));
+});
+
+test('20 agents: every node is drawn, finite, and inside the viewBox', () => {
+  const agents = {};
+  for (let i = 0; i < 20; i++) agents[`agent${String(i).padStart(2, '0')}`] = { taskId: null };
+  const svg = renderNetwork({ agents }, NOW);
+  assert.equal(nodes(svg).filter((n) => n.kind === 'agent').length, 20);
+  assert.ok(!/NaN|Infinity|undefined/.test(svg), 'no NaN in SVG');
+  for (const [x, y] of coords(svg)) {
+    assert.ok(Number.isFinite(x) && Number.isFinite(y), `finite ${x},${y}`);
+    assert.ok(x >= 0 && x <= 720 && y >= 0 && y <= 300, `inside viewBox ${x},${y}`);
+  }
+  assert.match(svg, /aria-label="Network: lead, 20 agents, 0 active tasks"/);
+});
+
+test('task from another agent (fromTask) draws the agent-to-agent edge only', () => {
+  const svg = renderNetwork({
+    tasks: { t2: task('t2', { agent: 'a2', from: 'a1', fromTask: 't1', column: 'assigned' }) },
+  }, NOW);
+  assert.equal(find(svg, 'down', 'a1', 'a2').active, true);
+  assert.equal(find(svg, 'down', 'lead', 'a2').active, false);
+  assert.ok(svg.includes('class="card sub"') === false, 'network has no card markup');
+  assert.deepEqual(nodes(svg).map((n) => n.name), ['lead', 'a1', 'a2']);
+});
+
+test('unknown agent in a task still gets a node and a lead edge', () => {
+  const svg = renderNetwork({ tasks: { t1: task('t1', { agent: 'ghost', column: 'working' }) } }, NOW);
+  const n = nodes(svg).find((x) => x.name === 'ghost');
+  assert.equal(n.kind, 'agent');
+  assert.equal(n.state, 'working');
+  assert.equal(find(svg, 'down', 'lead', 'ghost').active, true);
+});
+
+test('markup in agent names, from and task ids is escaped everywhere', () => {
+  const payloads = ['<script>alert(1)</script>', '<img src=x onerror=alert(1)>', '" onfocus="x', "' onfocus='x", 'javascript:alert(1)', '&amp;'];
+  for (const p of payloads) {
+    const svg = renderNetwork({
+      tasks: { [p]: task(p, { agent: p, from: p, column: 'working' }) },
+      agents: { [p]: { taskId: p } },
+    }, NOW);
+    assert.ok(!svg.includes('<script'), p);
+    assert.ok(!svg.includes('<img'), p);
+    assert.deepEqual(eventAttrs(svg), [], `no event handler for ${p}`);
+    assert.ok(!svg.includes('" onfocus'), `no breakout for ${p}`);
+    assert.ok(!svg.includes("' onfocus"), `no single-quote breakout for ${p}`);
+  }
+});
+
+test('non-string and malformed fields fall back safely', () => {
+  const svg = renderNetwork({
+    tasks: {
+      t1: task('t1', { from: ['a2'], column: 7, updatedAt: { x: 1 } }),
+      t2: task('t2', { from: 42, column: 'done', updatedAt: null }),
+    },
+    agents: { a1: 'oops', a3: { taskId: 5 } },
+  }, NOW);
+  assert.ok(find(svg, 'down', 'lead', 'a1'), 'array from falls back to lead');
+  assert.ok(find(svg, 'down', 'lead', 'a1'));
+  assert.equal(nodes(svg).find((n) => n.name === 'a1').state, 'idle');
+  assert.equal(nodes(svg).find((n) => n.name === 'a3').state, 'idle');
+  assert.ok(!/NaN|Infinity|undefined/.test(svg));
+});
+
+test('BUG: an agent whose taskId points at another agent\'s task must not show that state', { todo: 'BUG: web/network.mjs:135 agentCurrent takes a task owned by another agent' }, () => {
+  const svg = renderNetwork({
+    tasks: { t1: task('t1', { agent: 'a2', column: 'working' }) },
+    agents: { a1: { taskId: 't1' }, a2: { taskId: null } },
+  }, NOW);
+  assert.equal(nodes(svg).find((n) => n.name === 'a1').state, 'idle');
 });

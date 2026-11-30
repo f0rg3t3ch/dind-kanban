@@ -9,6 +9,11 @@ const base = {
   error: null, updatedAt: '2026-11-30T11:55:00.000Z',
 };
 
+// Every value is escaped, so each "<...>" token is a real tag and its attribute names are the only "name="" pairs.
+const eventAttrs = (html) => (html.match(/<[^>]*>/g) || [])
+  .flatMap((tag) => [...tag.matchAll(/\s([a-zA-Z-:]+)="/g)].map((m) => m[1]))
+  .filter((name) => /^on/i.test(name));
+
 test('escapeHtml escapes all five characters and null/undefined', () => {
   assert.equal(escapeHtml(`<script>alert("x")</script>&'`), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&amp;&#39;');
   assert.equal(escapeHtml(null), '');
@@ -108,4 +113,108 @@ test('columnOf tolerates an empty or malformed state', () => {
   assert.deepEqual(columnOf({ tasks: {}, agents: {} }, 'done'), []);
   assert.deepEqual(columnOf(null, 'done'), []);
   assert.deepEqual(columnOf({}, 'done'), []);
+});
+
+test('formatAge unit boundaries and invalid input', () => {
+  assert.equal(formatAge(new Date(NOW - 59_000).toISOString(), NOW), '59s');
+  assert.equal(formatAge(new Date(NOW - 60_000).toISOString(), NOW), '1m');
+  assert.equal(formatAge(new Date(NOW - 3_599_000).toISOString(), NOW), '59m');
+  assert.equal(formatAge(new Date(NOW - 3_600_000).toISOString(), NOW), '1h');
+  assert.equal(formatAge(new Date(NOW - 86_399_000).toISOString(), NOW), '23h');
+  assert.equal(formatAge(new Date(NOW - 86_400_000).toISOString(), NOW), '1d');
+  assert.equal(formatAge('', NOW), '');
+  assert.equal(formatAge(null, NOW), '');
+  assert.equal(formatAge(1_700_000_000_000, NOW), '', 'numeric timestamps are not ISO strings');
+  assert.equal(formatAge('2026-11-30T11:00:00.000Z', null), '', 'null nowMs');
+  assert.equal(formatAge('2026-11-30T11:00:00.000Z', 'x'), '', 'string nowMs');
+  assert.equal(formatAge('2026-11-30T11:00:00.000Z', NaN), '', 'NaN nowMs');
+});
+
+test('formatAge with a future timestamp is 0s, never negative', () => {
+  assert.equal(formatAge('2026-11-30T12:30:00.000Z', NOW), '0s');
+  assert.doesNotMatch(formatAge('2026-11-30T12:30:00.000Z', NOW), /-/);
+});
+
+test('BUG: formatAge with nowMs Infinity must not print "Infinityd"', { todo: 'BUG: web/render.mjs:24 formatAge returns "Infinityd" for nowMs=Infinity' }, () => {
+  assert.doesNotMatch(formatAge('2026-11-30T11:55:00.000Z', Infinity), /Infinity/);
+});
+
+test('renderCard: every text field with markup and quote payloads stays escaped', () => {
+  const payloads = [
+    '<script>alert(1)</script>',
+    '<img src=x onerror=alert(1)>',
+    '" onmouseover="alert(1)',
+    "' onfocus='alert(1)",
+    '&amp;<b>',
+    'javascript:alert(1)',
+  ];
+  for (const p of payloads) {
+    const html = renderCard({
+      ...base, id: p, agent: p, role: p, repo: p, goal: p, result: p, files: [p],
+      column: p, updatedAt: p,
+    }, NOW);
+    assert.ok(!html.includes('<script'), `script tag for ${p}`);
+    assert.ok(!html.includes('<img'), `img tag for ${p}`);
+    assert.ok(!html.includes('<b>'), `b tag for ${p}`);
+    assert.deepEqual(eventAttrs(html), [], `no event-handler attribute for ${p}`);
+    assert.ok(!html.includes('" onmouseover'), `no attribute breakout for ${p}`);
+    assert.ok(!html.includes("' onfocus"), `no single-quote breakout for ${p}`);
+    assert.ok(!html.includes('href='), `no href for ${p}`);
+  }
+});
+
+test('renderCard tolerates null, undefined, number and array fields', () => {
+  const html = renderCard({
+    id: null, agent: undefined, role: 42, repo: null, goal: undefined,
+    files: null, result: 0, error: null, updatedAt: null, column: undefined,
+  }, NOW);
+  assert.match(html, /^<article class="card" data-id="" data-role="42" data-column="">/);
+  assert.match(html, /<p class="result">0<\/p>/);
+  assert.ok(!html.includes('class="files"'), 'null files: no list');
+  assert.ok(!html.includes('undefined') && !html.includes('null'), 'no literal undefined/null');
+  assert.match(html, /<time class="age" datetime=""><\/time>/);
+});
+
+test('renderCard files: non-array ignored, null and number items rendered as text', () => {
+  assert.ok(!renderCard({ ...base, files: 'src/a.mjs' }, NOW).includes('class="files"'));
+  assert.ok(!renderCard({ ...base, files: { 0: 'x' } }, NOW).includes('class="files"'));
+  const html = renderCard({ ...base, files: [null, 0] }, NOW);
+  assert.ok(html.includes('<ul class="files"><li></li><li>0</li></ul>'));
+});
+
+test('renderCard sub class needs a truthy fromTask; 0 and empty string are plain', () => {
+  assert.match(renderCard({ ...base, fromTask: 0 }, NOW), /^<article class="card"/);
+  assert.match(renderCard({ ...base, fromTask: '' }, NOW), /^<article class="card"/);
+});
+
+test('renderAgent: empty task object is busy with empty text; names escaped', () => {
+  assert.equal(
+    renderAgent('a1', {}),
+    '<div class="agent" data-busy="true"><span class="agent-name">a1</span><span class="agent-task"></span></div>',
+  );
+  const html = renderAgent('"><script>x</script>', { goal: "' onfocus='x" });
+  assert.ok(!html.includes('<script'));
+  assert.ok(!html.includes("' onfocus"));
+  assert.ok(html.includes('&quot;&gt;&lt;script&gt;'));
+});
+
+test('columnOf: unknown column is empty; invalid and missing updatedAt sort last; ties keep order', () => {
+  const state = {
+    tasks: {
+      a: { id: 'a', column: 'done', updatedAt: 'not a date' },
+      b: { id: 'b', column: 'done', updatedAt: '2026-11-30T11:00:00.000Z' },
+      c: { id: 'c', column: 'done' },
+      d: null,
+      e: { id: 'e', column: 'done', updatedAt: '2026-11-30T11:00:00.000Z' },
+      f: { id: 'f', column: 'nope', updatedAt: '2026-11-30T12:00:00.000Z' },
+    },
+  };
+  assert.deepEqual(columnOf(state, 'nope').map((t) => t.id), ['f']);
+  assert.deepEqual(columnOf(state, 'missing'), []);
+  assert.deepEqual(columnOf(state, 'done').map((t) => t.id), ['b', 'e', 'a', 'c']);
+});
+
+test('columnOf: tasks that are not an object yield an empty list', () => {
+  assert.deepEqual(columnOf({ tasks: 'xx' }, 'done'), []);
+  assert.deepEqual(columnOf({ tasks: null }, 'done'), []);
 });
