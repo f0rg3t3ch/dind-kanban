@@ -59,6 +59,11 @@ class FakeEl {
   }
 
   getAttribute(n) { return this.attrs.has(n) ? this.attrs.get(n) : null; }
+  setAttribute(n, v) { this.attrs.set(n, String(v)); }
+  // The hidden property reflects the hidden attribute, as in the DOM.
+  get hidden() { return this.attrs.has('hidden'); }
+  set hidden(v) { if (v) this.attrs.set('hidden', ''); else this.attrs.delete('hidden'); }
+  get ownerDocument() { return globalThis.document; }
   getBoundingClientRect() { return this.rect ?? { left: 0, top: 0 }; }
 
   remove() {
@@ -223,11 +228,23 @@ function selectorAll(root, sel) {
 
 let focusedEl = null; // the element focus() last moved to, in the current fake document
 
-const FIXTURE = `<span id="conn"></span><div id="agents"></div>
-<div id="network"><div class="net-wrap"></div></div><div id="plan"></div>
-<main id="board">${COLUMNS.map((c) => `<section class="column" data-column="${c}">`
-  + `<h2>${c}</h2><span class="count">0</span><div class="cards"></div></section>`).join('')}</main>
-<dialog id="detail"><button type="button" class="detail-close">&times;</button><div class="detail-body"></div></dialog>`;
+// Mirrors index.html: the tablist, one tabpanel per view, and the views' contents.
+const FIXTURE = `<div class="tabs" role="tablist" aria-label="Views">`
+  + `<button type="button" role="tab" class="tab" id="tab-plan" aria-controls="view-plan" aria-selected="false" tabindex="-1">Plan</button>`
+  + `<button type="button" role="tab" class="tab" id="tab-board" aria-controls="view-board" aria-selected="true" tabindex="0">Kanban</button>`
+  + `<button type="button" role="tab" class="tab" id="tab-tokens" aria-controls="view-tokens" aria-selected="false" tabindex="-1">Tokens</button>`
+  + `</div>`
+  + `<span id="conn"></span><div id="agents"></div>`
+  + `<div class="view" id="view-plan" role="tabpanel" aria-labelledby="tab-plan" hidden><div id="plan"></div></div>`
+  + `<div class="view" id="view-board" role="tabpanel" aria-labelledby="tab-board">`
+  + `<div id="network"><div class="net-wrap"></div></div>`
+  + `<main id="board">${COLUMNS.map((c) => `<section class="column" data-column="${c}">`
+    + `<h2>${c}</h2><span class="count">0</span><div class="cards"></div></section>`).join('')}</main>`
+  + `</div>`
+  + `<div class="view" id="view-tokens" role="tabpanel" aria-labelledby="tab-tokens" tabindex="0" hidden>`
+  + `<section id="tokens" class="tokens-view" aria-labelledby="tokens-title"><h2 id="tokens-title">Tokens</h2>`
+  + `<div class="tokens-body" tabindex="0" aria-labelledby="tokens-title"></div></section></div>`
+  + `<dialog id="detail"><button type="button" class="detail-close">&times;</button><div class="detail-body"></div></dialog>`;
 
 function makeDocument() {
   const root = new FakeEl('#document');
@@ -323,7 +340,8 @@ after(() => {
 let caseNo = 0;
 
 // Fresh document, fakes and module instance per test. app.js runs its side effects on import.
-async function boot({ hash = '' } = {}) {
+// storage is a getter for window.localStorage: it may return a fake store or throw, as blocked storage does.
+async function boot({ hash = '', storage = () => undefined } = {}) {
   timers = [];
   intervals = [];
   sources = [];
@@ -331,6 +349,7 @@ async function boot({ hash = '' } = {}) {
   winListeners.clear();
   focusedEl = null;
   globalThis.window.location = { hash };
+  Object.defineProperty(globalThis.window, 'localStorage', { configurable: true, get: storage });
   globalThis.document = makeDocument();
   await import(`../web/app.js?case=${++caseNo}`);
   return { doc: globalThis.document };
@@ -1246,4 +1265,153 @@ test('closing a dialog whose plan row is gone from the plan focuses the task car
 
   clickEl(dlg.querySelector('.detail-close'));
   assert.equal(doc.activeElement, cardById(doc, 't1'), 'focus falls back to the card');
+});
+
+// ---- tabs and the Tokens view ---------------------------------------------------------------
+
+// A fake localStorage: getItem returns null for a missing key, as the real one does.
+const fakeStore = (init = {}) => {
+  const m = new Map(Object.entries(init));
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, String(v)); },
+    get: (k) => m.get(k),
+  };
+};
+
+const tabEl = (doc, id) => doc.getElementById(id);
+const selectedTab = (doc) => doc.querySelectorAll('[role="tab"]')
+  .filter((t) => t.getAttribute('aria-selected') === 'true')
+  .map((t) => t.getAttribute('id'));
+const panelHidden = (doc, id) => doc.getElementById(id).hidden;
+const USAGE_OF = (input, output) => ({ input, cacheWrite: 0, cacheRead: 0, output });
+
+test('the Kanban tab is selected by default: its panel shows, the others are hidden', async () => {
+  const { doc } = await boot();
+  assert.deepEqual(selectedTab(doc), ['tab-board']);
+  assert.equal(tabEl(doc, 'tab-board').getAttribute('tabindex'), '0');
+  assert.equal(tabEl(doc, 'tab-plan').getAttribute('tabindex'), '-1');
+  assert.equal(panelHidden(doc, 'view-board'), false);
+  assert.equal(panelHidden(doc, 'view-plan'), true);
+  assert.equal(panelHidden(doc, 'view-tokens'), true);
+});
+
+test('a stored tab id restores that tab on boot, without a click', async () => {
+  const store = fakeStore({ 'kanban.tab': 'tab-tokens' });
+  const { doc } = await boot({ storage: () => store });
+  assert.deepEqual(selectedTab(doc), ['tab-tokens']);
+  assert.equal(panelHidden(doc, 'view-tokens'), false);
+  assert.equal(panelHidden(doc, 'view-board'), true);
+});
+
+test('an unknown stored tab id falls back to the Kanban tab', async () => {
+  const store = fakeStore({ 'kanban.tab': 'tab-nope' });
+  const { doc } = await boot({ storage: () => store });
+  assert.deepEqual(selectedTab(doc), ['tab-board']);
+});
+
+test('clicking a tab shows its panel and stores its id', async () => {
+  const store = fakeStore();
+  const { doc } = await boot({ storage: () => store });
+  tabEl(doc, 'tab-tokens').dispatch('click');
+  assert.deepEqual(selectedTab(doc), ['tab-tokens']);
+  assert.equal(panelHidden(doc, 'view-tokens'), false);
+  assert.equal(panelHidden(doc, 'view-board'), true);
+  assert.equal(store.get('kanban.tab'), 'tab-tokens');
+});
+
+test('a localStorage getter that throws does not stop the page booting', async () => {
+  const { doc } = await boot({
+    storage: () => { throw new Error('storage blocked'); },
+  });
+  assert.equal(sources.length, 1, 'the stream still opens');
+  assert.deepEqual(selectedTab(doc), ['tab-board']);
+  assert.equal(connOf(doc).textContent, 'connecting');
+  tabEl(doc, 'tab-tokens').dispatch('click');
+  assert.deepEqual(selectedTab(doc), ['tab-tokens'], 'tabs still switch without storage');
+});
+
+test('a board event renders the tokens table: an agent row with its role, and the All agents total', async () => {
+  const { doc } = await boot();
+  const es = sources[0];
+  openStream(es);
+  send(es, 'board', board([
+    T({ id: 't1', agent: 'a1', role: 'backend-agent', column: 'working', usage: USAGE_OF(1000, 500) }),
+    T({ id: 't2', agent: 'a2', role: 'frontend-agent', column: 'done', usage: USAGE_OF(200, 100) }),
+    T({ id: 't3', agent: 'a3', role: 'qa-agent', column: 'done', usage: null }),
+  ], { a1: { taskId: 't1' }, a2: { taskId: null }, a3: { taskId: null } }));
+
+  const body = doc.querySelector('#tokens .tokens-body');
+  assert.ok(body.querySelector('table.tok-table'), 'the table is rendered');
+  assert.ok(body.querySelector('tbody tr[data-agent="a1"]'), 'a1 has a row');
+  assert.ok(body.querySelector('tbody tr[data-agent="a2"]'), 'a2 has a row');
+  assert.equal(body.querySelector('tr[data-agent="a1"] .role').textContent, 'backend-agent');
+  assert.equal(body.querySelectorAll('tr[data-agent="a3"]').length, 0, 'an agent with no tokens has no row');
+  assert.match(body.querySelector('tfoot').textContent, /All agents/);
+});
+
+test('with no usage yet, the tokens body says so and the Total card reads zero', async () => {
+  const { doc } = await boot();
+  const es = sources[0];
+  openStream(es);
+  send(es, 'board', board([T({ id: 't1', usage: null })], { a1: { taskId: 't1' } }));
+
+  assert.equal(doc.querySelector('#tokens .tokens-body .tok-empty').textContent, 'No token usage yet');
+  assert.equal(doc.querySelector('#tokens .tok-card[data-kind="total"] .tok-value').textContent, '0');
+});
+
+test('a usage task event updates the Total card and the table without a board reload', async () => {
+  const { doc } = await boot();
+  const es = sources[0];
+  openStream(es);
+  send(es, 'board', board([T({ id: 't1', agent: 'a1', column: 'working', usage: USAGE_OF(1000, 500) })],
+    { a1: { taskId: 't1' } }));
+  const total = () => doc.querySelector('#tokens .tok-card[data-kind="total"] .tok-value').textContent;
+  assert.equal(total(), '1.5k');
+
+  send(es, 'task', {
+    event: { type: 'usage', ts: '2026-11-30T11:05:00.000Z', id: 't1' },
+    task: T({ id: 't1', agent: 'a1', column: 'working', usage: USAGE_OF(1000, 600) }),
+    agents: { a1: { taskId: 't1' } },
+  });
+  assert.equal(total(), '1.6k');
+  assert.equal(doc.querySelector('#tokens tr[data-agent="a1"] .num').textContent, '1');
+});
+
+test('a usage task event updates the All agents total row as well as the Total card', async () => {
+  const { doc } = await boot();
+  const es = sources[0];
+  openStream(es);
+  send(es, 'board', board([T({ id: 't1', agent: 'a1', column: 'working', usage: USAGE_OF(1000, 500) })],
+    { a1: { taskId: 't1' } }));
+  send(es, 'task', {
+    event: { type: 'usage', ts: '2026-11-30T11:05:00.000Z', id: 't1' },
+    task: T({ id: 't1', agent: 'a1', column: 'working', usage: USAGE_OF(1000, 600) }),
+    agents: { a1: { taskId: 't1' } },
+  });
+  // Num cells in the foot: Tasks, Input, Cache write, Cache read, Output, Total, From cache.
+  const totalCell = doc.querySelectorAll('#tokens .tokens-body tfoot td.num')[5];
+  assert.equal(totalCell.textContent, '1,600', 'the All agents Total cell follows the usage');
+});
+
+test('closing a dialog whose card is in the hidden Kanban panel selects the Kanban tab, then focuses the card', async () => {
+  const store = fakeStore();
+  const { doc } = await boot({ storage: () => store });
+  const es = sources[0];
+  openStream(es);
+  send(es, 'board', board([T({ id: 't1', goal: 'Open me', column: 'working' })], { a1: { taskId: 't1' } }));
+
+  const card = doc.querySelector('#board .card[data-id="t1"]');
+  card.focus();
+  card.dispatch('keydown', { key: 'Enter' });
+  assert.equal(doc.getElementById('detail').open, true, 'the dialog opened from the card');
+
+  tabEl(doc, 'tab-tokens').dispatch('click'); // the user switches view while the dialog is open
+  assert.equal(panelHidden(doc, 'view-board'), true);
+
+  doc.getElementById('detail').close();
+  assert.deepEqual(selectedTab(doc), ['tab-board'], 'the Kanban tab is selected again');
+  assert.equal(panelHidden(doc, 'view-board'), false);
+  assert.equal(store.get('kanban.tab'), 'tab-board');
+  assert.equal(doc.activeElement, card, 'focus lands on the card');
 });
