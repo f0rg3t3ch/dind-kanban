@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { applyEvent, emptyBoard } from './board.mjs';
 import { createSource, readOpenTasks } from './source.mjs';
 import { createHub } from './sse.mjs';
+import { readUsage } from './usage.mjs';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -47,11 +48,15 @@ export function createKanban({
   webDir,
   intervalMs = 500,
   heartbeatMs = 15000,
+  usageDir,
+  usageMs = 5000,
 } = {}) {
   const webRoot = path.resolve(toPath(webDir));
   const hub = createHub({ heartbeatMs });
   let state = emptyBoard();
   let started = false;
+  let polling = false;
+  let usageTimer = null;
 
   function onEvent(ev) {
     try {
@@ -70,6 +75,28 @@ export function createKanban({
   }
 
   const source = createSource({ eventsPath, assignDir, onEvent, intervalMs });
+
+  // Token usage from the agents' transcripts. Each poll feeds one 'usage'
+  // event per task; the board ignores the ones that change nothing. The next
+  // poll is scheduled only after this one ends, so polls never overlap.
+  async function pollUsage() {
+    try {
+      const usage = await readUsage(usageDir);
+      if (!polling) return; // stopped while reading
+      const ts = new Date().toISOString();
+      for (const [id, u] of usage) {
+        onEvent({
+          type: 'usage',
+          id,
+          ts,
+          usage: { input: u.input, cacheWrite: u.cacheWrite, cacheRead: u.cacheRead, output: u.output },
+        });
+      }
+    } catch (err) {
+      console.error('kanban: usage poll failed:', err);
+    }
+    if (polling) usageTimer = setTimeout(pollUsage, usageMs);
+  }
 
   // Open-task records the events log does not mention yet: add them, then
   // mark them started. Subdirectories of assignDir are known agents with no task.
@@ -174,8 +201,15 @@ export function createKanban({
       started = true;
       source.start(); // replays existing lines synchronously, then polls
       backfill();
+      if (usageDir !== undefined) {
+        polling = true;
+        pollUsage();
+      }
     },
     stop() {
+      polling = false;
+      clearTimeout(usageTimer);
+      usageTimer = null;
       source.stop();
       hub.close();
       server.close();
