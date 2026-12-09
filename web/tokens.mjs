@@ -37,10 +37,15 @@ const card = (kind, label, n) =>
 
 const fromCacheCard = (x) => {
   const d = inputSide(x);
+  const hasInput = d > 0;
+  const title = hasInput ? ` title="${escapeHtml(`${groupDigits(x.cacheRead)} of ${groupDigits(d)} input-side tokens`)}"` : '';
+  const note = hasInput
+    ? `${formatTokens(x.cacheRead)} of ${formatTokens(d)} input-side tokens were cache reads`
+    : 'No input yet';
   return '<div class="tok-card" data-kind="fromCache">'
     + '<span class="tok-label">From cache</span>'
-    + `<span class="tok-value">${escapeHtml(fromCacheText(x))}</span>`
-    + `<span class="tok-note">${escapeHtml(formatTokens(x.cacheRead))} of ${escapeHtml(formatTokens(d))} input tokens</span>`
+    + `<span class="tok-value"${title}>${escapeHtml(fromCacheText(x))}</span>`
+    + `<span class="tok-note">${escapeHtml(note)}</span>`
     + '</div>';
 };
 
@@ -51,10 +56,14 @@ const numCells = (x) =>
     .join('');
 
 const HEADERS = ['Tasks', 'Input', 'Cache write', 'Cache read', 'Output', 'Total', 'From cache'];
+const HEADER_TITLES = { 'From cache': 'Cache read ÷ (input + cache write + cache read)' };
 
 const table = (agents, total) => {
   const head = '<thead><tr><th scope="col">Agent</th><th scope="col">Role</th>'
-    + HEADERS.map((h) => `<th scope="col" class="num">${escapeHtml(h)}</th>`).join('')
+    + HEADERS.map((h) => {
+      const title = HEADER_TITLES[h] ? ` title="${escapeHtml(HEADER_TITLES[h])}"` : '';
+      return `<th scope="col" class="num"${title}>${escapeHtml(h)}</th>`;
+    }).join('')
     + '</tr></thead>';
   const rows = agents.map(({ name, role, x }) =>
     `<tr data-agent="${escapeHtml(name)}">`
