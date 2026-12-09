@@ -50,6 +50,7 @@
   --net-glow: rgb(96 165 250 / 0.7);
 
   --flash: rgb(251 191 36 / 0.35);
+  --scrim: rgb(0 0 0 / 0.55);
   --radius: 14px;
   --radius-sm: 10px;
   --gap: 12px;
@@ -104,6 +105,7 @@
     --net-glow: rgb(37 99 235 / 0.5);
 
     --flash: rgb(251 191 36 / 0.35);
+    --scrim: rgb(0 0 0 / 0.55);
   }
 }
 
@@ -150,6 +152,7 @@
   --net-glow: rgb(37 99 235 / 0.5);
 
   --flash: rgb(251 191 36 / 0.35);
+  --scrim: rgb(0 0 0 / 0.55);
 }
 
 /* ---------- Base ---------- */
@@ -266,7 +269,10 @@ body {
 
 #agents .agent {
   display: inline-flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
   min-width: 0;
   max-width: 220px;
   padding: 6px 12px;
@@ -278,9 +284,9 @@ body {
   transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
 }
 
-/* Name and role share one line; whichever is long gives way with an ellipsis */
+/* Name and role share the first line; whichever is long gives way with an ellipsis */
 #agents .agent-name {
-  display: block;
+  flex: 0 1 auto;
   min-width: 0;
   font-weight: 600;
   overflow: hidden;
@@ -288,19 +294,19 @@ body {
   white-space: nowrap;
 }
 
-#agents .agent-name .role {
-  display: inline-block;
+#agents .agent > .role {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 50%;
-  margin-left: 6px;
-  vertical-align: bottom;
   font-size: 0.72rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The goal wraps to two lines, then clamps */
+/* The goal takes the second line, wraps to two lines, then clamps */
 #agents .agent-task {
+  flex-basis: 100%;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -744,8 +750,20 @@ svg.net .node-sub {
   min-width: 0;
 }
 
+.meta .tokens {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .meta .age {
   flex-shrink: 0;
+}
+
+/* Token breakdown, under the total in the details dialog */
+.detail-meta dd > .tokens-breakdown {
+  color: var(--muted);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
 }
 
 .result {
@@ -784,7 +802,7 @@ svg.net .node-sub {
   border-left-style: dashed;
 }
 
-/* Role label: muted by default, tinted by role on cards, the agent strip and the plan */
+/* Role label: muted by default; any element with a data-role attribute (cards, the agent strip, plan rows if they set one) tints its .role */
 .role {
   color: var(--muted);
 }
@@ -843,7 +861,7 @@ svg.net .node-sub {
 }
 
 .detail-dialog::backdrop {
-  background: rgb(0 0 0 / 0.55);
+  background: var(--scrim);
 }
 
 @keyframes detail-in {
@@ -1089,7 +1107,8 @@ svg.net .node-sub {
   color: var(--muted);
 }
 
-.plan-pct {
+.plan-pct,
+.plan-tokens {
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 650;
@@ -1211,7 +1230,7 @@ svg.net .node-sub {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .plan-roots li[data-column] {
