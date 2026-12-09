@@ -13,41 +13,58 @@
     <span id="conn" class="conn" data-state="connecting" role="status" aria-live="polite">connecting</span>
   </header>
 
-  <section id="network" class="network" aria-label="Agent network">
-    <h2>Communication</h2>
-    <div class="net-wrap"></div>
-    <ul class="net-legend">
-      <li data-dir="down">Assignments</li>
-      <li data-dir="up">Reports</li>
-    </ul>
-  </section>
-
   <section id="agents" class="agents" aria-label="Agents"></section>
 
-  <section id="plan" class="plan" aria-labelledby="plan-title"></section>
+  <div class="tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" class="tab" id="tab-plan" aria-controls="view-plan" aria-selected="false" tabindex="-1">Plan</button>
+    <button type="button" role="tab" class="tab" id="tab-board" aria-controls="view-board" aria-selected="true" tabindex="0">Kanban</button>
+    <button type="button" role="tab" class="tab" id="tab-tokens" aria-controls="view-tokens" aria-selected="false" tabindex="-1">Tokens</button>
+  </div>
 
-  <main id="board" class="board">
-    <section class="column" data-column="assigned">
-      <h2>Assigned <span class="count">0</span></h2>
-      <div class="cards"></div>
+  <div class="view" id="view-plan" role="tabpanel" aria-labelledby="tab-plan" hidden>
+    <section id="plan" class="plan" aria-labelledby="plan-title"></section>
+  </div>
+
+  <div class="view" id="view-board" role="tabpanel" aria-labelledby="tab-board">
+    <section id="network" class="network" aria-label="Agent network">
+      <h2>Communication</h2>
+      <div class="net-wrap"></div>
+      <ul class="net-legend">
+        <li data-dir="down">Assignments</li>
+        <li data-dir="up">Reports</li>
+      </ul>
     </section>
-    <section class="column" data-column="working">
-      <h2>Working <span class="count">0</span></h2>
-      <div class="cards"></div>
+
+    <main id="board" class="board">
+      <section class="column" data-column="assigned">
+        <h2>Assigned <span class="count">0</span></h2>
+        <div class="cards"></div>
+      </section>
+      <section class="column" data-column="working">
+        <h2>Working <span class="count">0</span></h2>
+        <div class="cards"></div>
+      </section>
+      <section class="column" data-column="done">
+        <h2>Done <span class="count">0</span></h2>
+        <div class="cards"></div>
+      </section>
+      <section class="column" data-column="blocked">
+        <h2>Blocked <span class="count">0</span></h2>
+        <div class="cards"></div>
+      </section>
+      <section class="column" data-column="cancelled">
+        <h2>Cancelled <span class="count">0</span></h2>
+        <div class="cards"></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="view" id="view-tokens" role="tabpanel" aria-labelledby="tab-tokens" tabindex="0" hidden>
+    <section id="tokens" class="tokens-view" aria-labelledby="tokens-title">
+      <h2 id="tokens-title">Tokens</h2>
+      <div class="tokens-body" tabindex="0" aria-labelledby="tokens-title"></div>
     </section>
-    <section class="column" data-column="done">
-      <h2>Done <span class="count">0</span></h2>
-      <div class="cards"></div>
-    </section>
-    <section class="column" data-column="blocked">
-      <h2>Blocked <span class="count">0</span></h2>
-      <div class="cards"></div>
-    </section>
-    <section class="column" data-column="cancelled">
-      <h2>Cancelled <span class="count">0</span></h2>
-      <div class="cards"></div>
-    </section>
-  </main>
+  </div>
 
   <!--
     Card markup (rendered by app.js, shown here as a sample only):
