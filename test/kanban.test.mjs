@@ -108,7 +108,7 @@ test('--help exits 0 and lists every KANBAN_* variable', async () => {
   const r = await runCli(['--help']);
   assert.equal(r.code, 0);
   assert.equal(r.signal, null);
-  for (const name of ['KANBAN_HOST', 'KANBAN_PORT', 'KANBAN_EVENTS', 'KANBAN_ASSIGN_DIR', '--demo']) {
+  for (const name of ['KANBAN_HOST', 'KANBAN_PORT', 'KANBAN_EVENTS', 'KANBAN_ASSIGN_DIR', 'KANBAN_USAGE_DIR', '--demo']) {
     assert.ok(r.stdout.includes(name), `help mentions ${name}`);
   }
   assert.equal(r.stderr, '');
