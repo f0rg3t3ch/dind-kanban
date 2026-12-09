@@ -2,6 +2,8 @@
 // All markup comes from render.mjs, which escapes every value. Task text is never assigned raw.
 import { renderCard, renderAgent, renderDetail, columnOf, formatAge } from './render.mjs';
 import { renderNetwork } from './network.mjs';
+import { summarizePlan } from './plan-summary.mjs';
+import { renderPlan } from './plan.mjs';
 
 const MOVE_MS = 400;
 const FLASH_MS = 1000;
@@ -17,6 +19,7 @@ let state = { tasks: {}, agents: {} };
 
 const conn = document.getElementById('conn');
 const agentsEl = document.getElementById('agents');
+const planEl = document.getElementById('plan');
 const netWrap = document.querySelector('#network .net-wrap');
 const boardEl = document.getElementById('board');
 const detailEl = document.getElementById('detail');
@@ -64,6 +67,10 @@ function renderNetworkView() {
   netWrap.innerHTML = renderNetwork(state, Date.now());
 }
 
+function renderPlanView() {
+  if (planEl) planEl.innerHTML = renderPlan(summarizePlan(state));
+}
+
 function updateTitle() {
   document.title = `Mesh Kanban (${columnOf(state, 'working').length} working)`;
 }
@@ -80,6 +87,7 @@ function renderAll() {
   renderAgents();
   updateTitle();
   renderNetworkView();
+  renderPlanView();
 }
 
 function findCard(id) {
@@ -198,6 +206,7 @@ function applyTask(data) {
   if (!isObject(task) || typeof task.id !== 'string') {
     renderAgents();
     renderNetworkView();
+    renderPlanView();
     return;
   }
 
@@ -219,6 +228,7 @@ function applyTask(data) {
   renderAgents();
   updateTitle();
   renderNetworkView();
+  renderPlanView();
   refreshDetail();
 }
 
@@ -281,6 +291,12 @@ boardEl.addEventListener('keydown', (e) => {
   if (!card) return;
   e.preventDefault();
   openTask(card.dataset.id);
+});
+
+// Plan panel: a root row's button opens that task. Enter/Space work natively on <button>.
+planEl?.addEventListener('click', (e) => {
+  const b = e.target.closest('.plan-root');
+  if (b) openTask(b.dataset.open);
 });
 
 // Closing: the × button or a click on the backdrop (the dialog itself). Esc closes natively.
