@@ -1309,6 +1309,29 @@ svg.net .node-sub {
   font-variant-numeric: tabular-nums;
 }
 
+/* Status pill: the column colour, tinted like .count; the word carries the meaning, not the colour alone */
+.plan-root .plan-status {
+  flex-shrink: 0;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-text);
+  font-size: 0.72rem;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* Token count: muted, figures aligned, never split across lines */
+.plan-root .tokens {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ---------- Narrow screens: columns scroll sideways ---------- */
 
 @media (max-width: 899px) {
