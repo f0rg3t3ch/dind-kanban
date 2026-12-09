@@ -37,6 +37,8 @@ const detailEl = document.getElementById('detail');
 const detailBody = detailEl.querySelector('.detail-body');
 let openId = null; // id of the task shown in the details dialog, or null
 let detailHtml = null; // markup last rendered into the dialog body, to skip identical re-renders
+let planHtml = null; // markup last rendered into the plan view, so unchanged plans keep focus and scroll
+let tokensHtml = null; // markup last rendered into the tokens view, so unchanged tokens keep scroll position
 let opener = null; // element that had focus when the dialog opened, to return focus to on close
 let openerKey = null; // data-open of opener when it was a plan row: the plan re-renders, so it is looked up again on close
 let firstBoard = true;
@@ -82,11 +84,19 @@ function renderNetworkView() {
 }
 
 function renderPlanView() {
-  if (planEl) planEl.innerHTML = renderPlan(summarizePlan(state));
+  if (!planEl) return;
+  const html = renderPlan(summarizePlan(state));
+  if (html === planHtml) return;
+  planHtml = html;
+  planEl.innerHTML = html;
 }
 
 function renderTokensView() {
-  if (tokensBody) tokensBody.innerHTML = renderTokens(summarizeTokens(state));
+  if (!tokensBody) return;
+  const html = renderTokens(summarizeTokens(state));
+  if (html === tokensHtml) return;
+  tokensHtml = html;
+  tokensBody.innerHTML = html;
 }
 
 function updateTitle() {
