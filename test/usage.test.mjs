@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readUsage } from '../src/usage.mjs';
+import { readUsage, createUsageReader } from '../src/usage.mjs';
 
 const TASK = 'abc123';
 const taskLine = (id = TASK) => ({ type: 'user', message: { content: `Task ${id} from lead: do the thing` } });
@@ -210,5 +210,112 @@ describe('readUsage', () => {
     fs.truncateSync(file, 50 * 1024 * 1024 + 1);
     const usage = await readUsage(base);
     assert.equal(usage.size, 0);
+  });
+});
+
+describe('createUsageReader', () => {
+  const usageLine = (id, n) => asst(id, { input_tokens: n, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 });
+  const plain = (map) => [...map].map(([k, v]) => [k, { ...v }]);
+
+  test('an unchanged transcript is not read again on the next pass', async () => {
+    const base = sandbox('cache-hit');
+    put(base, 'a', 'p', 's.jsonl', jsonl(taskLine(), usageLine('m1', 7)));
+    const reads = [];
+    const reader = createUsageReader({ onRead: (p) => reads.push(p) });
+    const first = await reader.read(base);
+    assert.equal(reads.length, 1);
+    const second = await reader.read(base);
+    assert.equal(reads.length, 1, 'second pass must not read the file again');
+    assert.deepEqual(plain(second), plain(first));
+    assert.equal(second.get(TASK).total, 7);
+  });
+
+  test('a same-size, same-mtime replacement is served from the cache', async () => {
+    const base = sandbox('cache-stale');
+    const file = path.join(base, 'a', 'p', 's.jsonl');
+    put(base, 'a', 'p', 's.jsonl', jsonl(taskLine(), usageLine('m1', 1)));
+    const reader = createUsageReader();
+    await reader.read(base);
+    const before = fs.statSync(file);
+    const replacement = jsonl(taskLine(), usageLine('m1', 2));
+    assert.equal(replacement.length, before.size, 'test needs identical size');
+    fs.writeFileSync(file, replacement);
+    fs.utimesSync(file, before.atimeMs / 1000, before.mtimeMs / 1000);
+    const usage = await reader.read(base);
+    assert.equal(usage.get(TASK).total, 1, 'cache key is size + mtime only');
+  });
+
+  test('an appended line changes the file and is re-read', async () => {
+    const base = sandbox('cache-append');
+    const file = path.join(base, 'a', 'p', 's.jsonl');
+    put(base, 'a', 'p', 's.jsonl', jsonl(taskLine(), usageLine('m1', 3)));
+    const reads = [];
+    const reader = createUsageReader({ onRead: (p) => reads.push(p) });
+    assert.equal((await reader.read(base)).get(TASK).total, 3);
+    fs.appendFileSync(file, jsonl(usageLine('m2', 4)));
+    const usage = await reader.read(base);
+    assert.equal(reads.length, 2);
+    assert.equal(usage.get(TASK).total, 7);
+    assert.deepEqual(plain(usage), plain(await readUsage(base)));
+  });
+
+  test('a deleted transcript drops its tokens and its cache entry', async () => {
+    const base = sandbox('cache-delete');
+    const file = path.join(base, 'a', 'p', 's.jsonl');
+    put(base, 'a', 'p', 's.jsonl', jsonl(taskLine(), usageLine('m1', 9)));
+    put(base, 'a', 'p', 'other.jsonl', jsonl(taskLine('def456'), usageLine('m1', 5)));
+    const reader = createUsageReader();
+    assert.equal((await reader.read(base)).get(TASK).total, 9);
+    fs.rmSync(file);
+    const usage = await reader.read(base);
+    assert.equal(usage.has(TASK), false);
+    assert.equal(usage.get('def456').total, 5);
+  });
+
+  test('a file that is re-created after deletion is read again', async () => {
+    const base = sandbox('cache-recreate');
+    const file = path.join(base, 'a', 'p', 's.jsonl');
+    put(base, 'a', 'p', 's.jsonl', jsonl(taskLine(), usageLine('m1', 2)));
+    const reads = [];
+    const reader = createUsageReader({ onRead: (p) => reads.push(p) });
+    await reader.read(base);
+    fs.rmSync(file);
+    await reader.read(base);
+    put(base, 'a', 'p', 's.jsonl', jsonl(taskLine(), usageLine('m1', 2)));
+    const usage = await reader.read(base);
+    assert.equal(reads.length, 2);
+    assert.equal(usage.get(TASK).total, 2);
+  });
+
+  test('a file with no task line is cached as absent, not re-parsed while unchanged', async () => {
+    const base = sandbox('cache-no-task');
+    put(base, 'a', 'p', 's.jsonl', jsonl({ type: 'user', message: { content: 'hello' } }, usageLine('m1', 4)));
+    const reads = [];
+    const reader = createUsageReader({ onRead: (p) => reads.push(p) });
+    assert.equal((await reader.read(base)).size, 0);
+    assert.equal((await reader.read(base)).size, 0);
+    assert.equal(reads.length, 1);
+  });
+
+  test('a reader gives the same Map as readUsage on a mixed tree', async () => {
+    const base = sandbox('cache-equal');
+    put(base, 'a', 'p', 's1.jsonl', jsonl(taskLine(), usageLine('m1', 10), usageLine('m1', 12)));
+    put(base, 'a', 'q', 's2.jsonl', jsonl(taskLine('def456'), usageLine('m9', 1)));
+    put(base, 'b', 'p', 's3.jsonl', jsonl(taskLine(), usageLine('m2', 100), 'garbage'));
+    put(base, 'b', 'p', 'none.jsonl', jsonl(usageLine('m3', 50)));
+    const reader = createUsageReader();
+    const fromReader = await reader.read(base);
+    assert.deepEqual(plain(fromReader), plain(await readUsage(base)));
+    assert.deepEqual(plain(await reader.read(base)), plain(fromReader));
+  });
+
+  test('a missing root gives an empty Map and clears the cache', async () => {
+    const base = sandbox('cache-root');
+    put(base, 'a', 'p', 's.jsonl', jsonl(taskLine(), usageLine('m1', 6)));
+    const reader = createUsageReader();
+    assert.equal((await reader.read(base)).get(TASK).total, 6);
+    const missing = await reader.read(path.join(root, 'cache-root-missing'));
+    assert.equal(missing.size, 0);
+    assert.equal((await reader.read(base)).get(TASK).total, 6);
   });
 });
