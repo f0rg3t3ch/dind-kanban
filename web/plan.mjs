@@ -1,6 +1,6 @@
 // Pure renderer for the plan panel: overall progress, a count per column and one row per root task.
 // Every interpolated value goes through escapeHtml. Task text is untrusted.
-import { escapeHtml, formatTokens, groupDigits } from './render.mjs';
+import { escapeHtml, formatTokens, tokenLabel } from './render.mjs';
 
 export const COLUMNS = ['assigned', 'working', 'done', 'blocked', 'cancelled'];
 const LABELS = { assigned: 'Assigned', working: 'Working', done: 'Done', blocked: 'Blocked', cancelled: 'Cancelled' };
@@ -15,8 +15,8 @@ const count = (byColumn, col) => num(byColumn?.[col]);
 // Token total for a usage object; missing or non-numeric reads as 0.
 const tokenTotal = (usage) => num(usage?.total);
 
-// The tokens span text: grouped digits for the title, short form for the visible text.
-const tokenTitle = (tok) => `${escapeHtml(groupDigits(tok))} tokens`;
+// The short visible form, matching the visible text: '1 token', '48.2k tokens'.
+const tokenShort = (tok) => (tok === 1 ? '1 token' : `${formatTokens(tok)} tokens`);
 
 function renderRoot(root) {
   const kids = root.children ?? {};
@@ -31,20 +31,21 @@ function renderRoot(root) {
   const statusSpan = status ? `<span class="plan-status">${escapeHtml(status)}</span>` : '';
   const frac = n > 0 ? `<span class="plan-frac">${d}/${n}</span>` : '';
   const tokSpan = tok > 0
-    ? `<span class="tokens" title="${tokenTitle(tok)}">${escapeHtml(formatTokens(tok))} tok</span>`
+    ? `<span class="tokens" title="${escapeHtml(tokenLabel(tok))}">${escapeHtml(tokenShort(tok))}</span>`
     : '';
   const childProgress = n > 0
     ? `<progress class="plan-child-progress" max="${n}" value="${d}" aria-label="${d} of ${n} subtasks done"></progress>`
     : '';
 
   // Accessible name: goal, agent, role, status, subtask count, tokens. Empty parts are skipped.
+  // The subtask and token wording match the visible text (WCAG 2.5.3 label in name).
   const label = [
     root.goal,
     root.agent,
     role,
     status,
-    n > 0 ? `${d} of ${n} subtasks done` : '',
-    tok > 0 ? `${groupDigits(tok)} tokens` : '',
+    n > 0 ? `${d}/${n} subtasks done` : '',
+    tok > 0 ? tokenShort(tok) : '',
   ].filter(Boolean).map(String).join(', ');
 
   const inner = [
@@ -72,7 +73,7 @@ export function renderPlan(summary) {
 
   const pctText = D > 0 ? `${pct}% done` : 'No active tasks';
   const tokSpan = tok > 0
-    ? `<span class="plan-tokens" title="${tokenTitle(tok)}">${escapeHtml(formatTokens(tok))} tokens used</span>`
+    ? `<span class="plan-tokens" title="${escapeHtml(tokenLabel(tok))}">${escapeHtml(tokenShort(tok))} used</span>`
     : '';
   const head = `<div class="plan-head"><h2 id="plan-title">Plan</h2>`
     + `<span class="plan-pct">${escapeHtml(pctText)}</span>${tokSpan}</div>`;

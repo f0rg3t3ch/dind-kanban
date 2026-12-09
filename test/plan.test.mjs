@@ -34,7 +34,7 @@ test('renderPlan produces the exact structure', () => {
       + '</ul>',
     '<ul class="plan-roots"><li data-column="working" data-role="backend-agent">'
       + '<button type="button" class="plan-root" data-open="t1" aria-haspopup="dialog" '
-      + 'aria-label="Ship it, a1, backend-agent, Working, 1 of 2 subtasks done">'
+      + 'aria-label="Ship it, a1, backend-agent, Working, 1/2 subtasks done">'
       + '<span class="plan-goal" title="Ship it">Ship it</span> <span class="agent">a1</span> '
       + '<span class="role">backend-agent</span> <span class="plan-status">Working</span> '
       + '<span class="plan-frac">1/2</span></button>'
@@ -149,7 +149,7 @@ test('root token span is present only when the task total is above 0', () => {
     byColumn: {},
     roots: [{ id: 'a', goal: 'g', agent: 'x', column: 'working', tokens: { total: 1500 } }],
   });
-  assert.ok(withTokens.includes('<span class="tokens" title="1,500 tokens">1.5k tok</span>'));
+  assert.ok(withTokens.includes('<span class="tokens" title="1,500 tokens">1.5k tokens</span>'));
 
   const none = renderPlan({
     total: 1,
@@ -170,9 +170,50 @@ test('root button aria-label lists goal, agent, role, status, subtasks and token
     }],
   });
   assert.ok(html.includes(
-    'aria-label="Ship it, a1, backend-agent, Done, 3 of 4 subtasks done, 48,213 tokens"',
+    'aria-label="Ship it, a1, backend-agent, Done, 3/4 subtasks done, 48.2k tokens"',
   ));
   assert.ok(html.includes('aria-haspopup="dialog"'));
+});
+
+test('one token reads "1 token" in the row, its title and the aria-label', () => {
+  const html = renderPlan({
+    total: 1,
+    byColumn: {},
+    tokens: { total: 1 },
+    roots: [{ id: 'a', goal: 'g', agent: 'x', column: 'working', tokens: { total: 1 } }],
+  });
+  assert.ok(html.includes('<span class="tokens" title="1 token">1 token</span>'));
+  assert.ok(html.includes('aria-label="g, x, Working, 1 token"'));
+  assert.ok(html.includes('<span class="plan-tokens" title="1 token">1 token used</span>'));
+});
+
+test('head reads "N tokens used" with the short form and a grouped title', () => {
+  const html = renderPlan({ total: 1, byColumn: {}, tokens: { total: 48213 }, roots: [] });
+  assert.ok(html.includes('<span class="plan-tokens" title="48,213 tokens">48.2k tokens used</span>'));
+});
+
+test('billions pass through the unit formatter', () => {
+  const html = renderPlan({
+    total: 1,
+    byColumn: {},
+    tokens: { total: 2.5e9 },
+    roots: [{ id: 'a', goal: 'g', agent: 'x', column: 'working', tokens: { total: 2.5e9 } }],
+  });
+  assert.ok(html.includes('<span class="plan-tokens" title="2,500,000,000 tokens">2.5B tokens used</span>'));
+  assert.ok(html.includes('<span class="tokens" title="2,500,000,000 tokens">2.5B tokens</span>'));
+  assert.ok(html.includes('aria-label="g, x, Working, 2.5B tokens"'));
+});
+
+test('zero tokens hide both the head and the row token text', () => {
+  const html = renderPlan({
+    total: 1,
+    byColumn: {},
+    tokens: { total: 0 },
+    roots: [{ id: 'a', goal: 'g', agent: 'x', column: 'working', tokens: { total: 0 } }],
+  });
+  assert.ok(!html.includes('plan-tokens'));
+  assert.ok(!html.includes('class="tokens"'));
+  assert.ok(!html.includes('tokens'));
 });
 
 test('root aria-label skips empty parts', () => {
@@ -204,7 +245,7 @@ test('goal, agent, role, id and column are escaped', () => {
   assert.ok(!html.includes('plan-status'));
   assert.ok(html.includes(
     'aria-label="&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;q&#39;, '
-    + '&lt;b&gt;&#39;a&#39;&amp;&lt;/b&gt;, &quot;r&quot;&lt;img src=x onerror=alert(1)&gt;, 0 of 1 subtasks done"',
+    + '&lt;b&gt;&#39;a&#39;&amp;&lt;/b&gt;, &quot;r&quot;&lt;img src=x onerror=alert(1)&gt;, 0/1 subtasks done"',
   ));
 
   // Only the tags the renderer writes appear, so no injected element or attribute survives.
