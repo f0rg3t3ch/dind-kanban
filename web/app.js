@@ -27,6 +27,7 @@ const detailBody = detailEl.querySelector('.detail-body');
 let openId = null; // id of the task shown in the details dialog, or null
 let detailHtml = null; // markup last rendered into the dialog body, to skip identical re-renders
 let opener = null; // element that had focus when the dialog opened, to return focus to on close
+let openerKey = null; // data-open of opener when it was a plan row: the plan re-renders, so it is looked up again on close
 let firstBoard = true;
 const cols = new Map();
 for (const colEl of document.querySelectorAll('#board section.column[data-column]')) {
@@ -172,7 +173,10 @@ function hashTaskId() {
 function openTask(id) {
   const task = state.tasks[id];
   if (!task) return;
-  if (!detailEl.open) opener = document.activeElement ?? null;
+  if (!detailEl.open) {
+    opener = document.activeElement ?? null;
+    openerKey = opener?.classList?.contains('plan-root') ? opener.dataset.open ?? null : null;
+  }
   openId = id;
   paintDetail(task);
   if (!detailEl.open) detailEl.showModal();
@@ -351,16 +355,27 @@ detailEl.addEventListener('click', (e) => {
   }
 });
 
-// However the dialog closed, drop the task hash and return focus to the element that opened it,
-// or to the task's card when that element has been removed from the page.
+// The plan row with this data-open, as it is now: a re-render replaces the row element.
+function findPlanRow(key) {
+  if (!planEl || key === null) return null;
+  for (const el of planEl.querySelectorAll('.plan-root')) {
+    if (el.dataset.open === key) return el;
+  }
+  return null;
+}
+
+// However the dialog closed, drop the task hash and return focus to the element that opened it.
+// A plan row that was re-rendered is found again by its task id; if it is gone, the task's card.
 detailEl.addEventListener('close', () => {
   const id = openId;
   const from = opener;
+  const key = openerKey;
   openId = null;
   opener = null;
+  openerKey = null;
   detailHtml = null;
   if ((window.location.hash ?? '').startsWith(HASH_PREFIX)) window.location.hash = '';
-  const target = from?.isConnected ? from : (id !== null ? findCard(id) : null);
+  const target = from?.isConnected ? from : (findPlanRow(key) ?? (id !== null ? findCard(id) : null));
   target?.focus();
 });
 

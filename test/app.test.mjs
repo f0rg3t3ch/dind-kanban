@@ -1175,7 +1175,8 @@ test('closing a dialog opened from a plan row focuses that row button', async ()
 });
 
 test('when the opener was removed, closing focuses the task card', async () => {
-  const { doc } = await bootWithOpenTask([T({ id: 't1' })]);
+  // t1 has a parent, so the plan itself has no row for it: the removed row is the only one.
+  const { doc } = await bootWithOpenTask([T({ id: 't0' }), T({ id: 't1', fromTask: 't0' })]);
   const row = doc.createElement('button');
   row.classList.add('plan-root');
   row.dataset.open = 't1';
@@ -1206,4 +1207,43 @@ test('opening another task from the open dialog keeps the first opener for the c
 
   clickEl(dlg.querySelector('.detail-close'));
   assert.equal(doc.activeElement, cardById(doc, 't2'), 'focus returns to the card that opened the dialog');
+});
+
+// ---- plan row opener: the plan re-renders on live updates, so the row is looked up again -------
+
+const planRow = (doc, key) => [...doc.getElementById('plan').querySelectorAll('.plan-root')]
+  .find((el) => el.dataset.open === key) ?? null;
+
+test('closing a dialog opened from a plan row focuses the new row after the plan re-rendered', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't0' }), T({ id: 't1' })]);
+  const oldRow = planRow(doc, 't1');
+  assert.ok(oldRow, 'the plan rendered a root row for t1');
+  oldRow.focus();
+  clickEl(oldRow);
+  const dlg = dialogOf(doc);
+
+  // A token usage event re-renders the plan panel, replacing the row the dialog was opened from.
+  send(sources[0], 'task', USAGE(T({ id: 't1', usage: { total: 900, input: 600, output: 300 } })));
+  assert.equal(oldRow.isConnected, false, 'the opener row was replaced');
+  const newRow = planRow(doc, 't1');
+  assert.notEqual(newRow, oldRow, 'the plan was re-rendered');
+
+  clickEl(dlg.querySelector('.detail-close'));
+  assert.equal(doc.activeElement, newRow, 'focus goes to the new row with the same data-open');
+  assert.equal(cardById(doc, 't1').focused, false, 'the card is not focused');
+});
+
+test('closing a dialog whose plan row is gone from the plan focuses the task card', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't0' }), T({ id: 't1' })]);
+  const row = planRow(doc, 't1');
+  row.focus();
+  clickEl(row);
+  const dlg = dialogOf(doc);
+
+  // t1 now has a parent on the board, so it is no longer a plan root.
+  send(sources[0], 'task', USAGE(T({ id: 't1', fromTask: 't0', usage: { total: 900, input: 600, output: 300 } })));
+  assert.equal(planRow(doc, 't1'), null, 't1 is no longer a plan root');
+
+  clickEl(dlg.querySelector('.detail-close'));
+  assert.equal(doc.activeElement, cardById(doc, 't1'), 'focus falls back to the card');
 });
