@@ -599,3 +599,72 @@ test('start() twice does not double-apply the log', async (t) => {
   assert.equal(Object.keys(kb.board().tasks).length, 1);
   assert.equal(kb.board().tasks.y1.history.length, 1);
 });
+
+// Transcript fixture: one task line plus one assistant message with the given id and usage.
+const assistant = (id, input, output) => line({
+  type: 'assistant',
+  message: { id, usage: { input_tokens: input, cache_creation_input_tokens: 2, cache_read_input_tokens: 3, output_tokens: output } },
+});
+
+test('usage poll applies transcript totals to the task and streams the change', async (t) => {
+  const paths = fixture(t);
+  const usageDir = join(paths.assignDir, '..', 'usage');
+  mkdirSync(join(usageDir, 'agent-a', 'proj'), { recursive: true });
+  writeFileSync(paths.eventsPath, line({ ts: '2026-01-01T00:00:00Z', type: 'assigned', task: { id: 'abc123', agent: 'agent-a', goal: 'x' } }));
+  const transcript = join(usageDir, 'agent-a', 'proj', 's.jsonl');
+  writeFileSync(transcript, [
+    line({ type: 'user', message: { content: 'Task abc123 from lead. x' } }),
+    line({ type: 'assistant', message: { id: 'm1', usage: { input_tokens: 1, cache_creation_input_tokens: 2, cache_read_input_tokens: 3, output_tokens: 4 } } }),
+  ].join(''));
+  const { kb, port } = await start(t, paths, { usageDir, usageMs: 20 });
+
+  const s = await openStream(port);
+  t.after(() => s.close());
+  await waitFor(() => s.text().includes('event: board'));
+
+  await waitFor(async () => (await getJson(port, '/api/board')).tasks.abc123?.usage?.total === 10);
+  const board = await getJson(port, '/api/board');
+  assert.deepEqual(board.tasks.abc123.usage, { input: 1, cacheWrite: 2, cacheRead: 3, output: 4, total: 10 });
+  assert.equal(board.tasks.abc123.column, 'assigned');
+
+  const usageFrames = () => frames(s.text(), 'task').filter((f) => f.event.type === 'usage');
+  await waitFor(() => usageFrames().length === 1);
+  assert.equal(usageFrames()[0].event.id, 'abc123');
+  assert.equal(usageFrames()[0].task.usage.total, 10);
+
+  appendFileSync(transcript, assistant('m2', 5, 6));
+  await waitFor(async () => (await getJson(port, '/api/board')).tasks.abc123.usage.total === 26);
+  await waitFor(() => usageFrames().length === 2);
+  assert.equal(usageFrames()[1].task.usage.total, 26);
+
+  kb.stop();
+});
+
+test('without usageDir the board never gets usage and nothing is read', async (t) => {
+  const paths = fixture(t);
+  writeFileSync(paths.eventsPath, line({ ts: '2026-01-01T00:00:00Z', type: 'assigned', task: { id: 'abc123', agent: 'agent-a', goal: 'x' } }));
+  const { port } = await start(t, paths, { usageMs: 20 });
+
+  await new Promise((r) => setTimeout(r, 80));
+  const board = await getJson(port, '/api/board');
+  assert.equal(board.tasks.abc123.usage, null);
+});
+
+test('stop() ends usage polling: later transcript changes are not applied', async (t) => {
+  const paths = fixture(t);
+  const usageDir = join(paths.assignDir, '..', 'usage');
+  mkdirSync(join(usageDir, 'agent-a', 'proj'), { recursive: true });
+  writeFileSync(paths.eventsPath, line({ ts: '2026-01-01T00:00:00Z', type: 'assigned', task: { id: 'abc123', agent: 'agent-a', goal: 'x' } }));
+  const transcript = join(usageDir, 'agent-a', 'proj', 's.jsonl');
+  writeFileSync(transcript, [
+    line({ type: 'user', message: { content: 'Task abc123 from lead. x' } }),
+    assistant('m1', 1, 1),
+  ].join(''));
+  const { kb, port } = await start(t, paths, { usageDir, usageMs: 20 });
+  await waitFor(async () => (await getJson(port, '/api/board')).tasks.abc123?.usage?.total === 7);
+
+  kb.stop();
+  appendFileSync(transcript, assistant('m2', 50, 50));
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(kb.board().tasks.abc123.usage.total, 7);
+});
