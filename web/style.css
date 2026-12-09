@@ -1387,3 +1387,179 @@ svg.net .node-sub {
     animation: none;
   }
 }
+
+/* ---------- Views: tabs under the header, one panel shown at a time ---------- */
+
+.tabs {
+  align-self: flex-start;
+  display: inline-flex;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+}
+
+.tab {
+  appearance: none;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--c-assigned);
+  outline-offset: 2px;
+}
+
+.view[hidden] {
+  display: none;
+}
+
+/* ---------- Tokens view: stat cards and a per-agent table ---------- */
+
+.tokens-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.tokens-view h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+/* Wide content (the table) scrolls sideways inside the panel instead of pushing the page */
+.tokens-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.tok-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--gap);
+}
+
+.tok-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.tok-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.tok-value {
+  color: var(--text);
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.tok-note {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* Cache reads carry the assigned blue as a rail and value tint; the cache-derived total follows */
+.tok-card[data-kind="cacheRead"],
+.tok-card[data-kind="fromCache"] {
+  border-left: 3px solid var(--c-assigned);
+}
+
+.tok-card[data-kind="cacheRead"] .tok-value,
+.tok-card[data-kind="fromCache"] .tok-value {
+  color: var(--c-assigned-text);
+}
+
+.tok-empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.tok-table {
+  width: 100%;
+  min-width: 28rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.tok-table caption {
+  caption-side: top;
+  padding: 0 0 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.tok-table th,
+.tok-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tok-table thead th {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.tok-table tbody th[scope="row"] {
+  font-weight: 600;
+}
+
+.tok-table .num {
+  text-align: right;
+}
+
+.tok-table tfoot th,
+.tok-table tfoot td {
+  border-top: 2px solid var(--muted);
+  border-bottom: 0;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab {
+    transition: none;
+  }
+}
