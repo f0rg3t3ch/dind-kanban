@@ -668,3 +668,25 @@ test('stop() ends usage polling: later transcript changes are not applied', asyn
   await new Promise((r) => setTimeout(r, 120));
   assert.equal(kb.board().tasks.abc123.usage.total, 7);
 });
+
+test('usage poll picks up a line appended after an earlier poll (cache invalidates on change)', async (t) => {
+  const paths = fixture(t);
+  const usageDir = join(paths.assignDir, '..', 'usage');
+  mkdirSync(join(usageDir, 'agent-a', 'proj'), { recursive: true });
+  writeFileSync(paths.eventsPath, line({ ts: '2026-01-01T00:00:00Z', type: 'assigned', task: { id: 'abc123', agent: 'agent-a', goal: 'x' } }));
+  const transcript = join(usageDir, 'agent-a', 'proj', 's.jsonl');
+  writeFileSync(transcript, [
+    line({ type: 'user', message: { content: 'Task abc123 from lead. x' } }),
+    assistant('m1', 1, 1),
+  ].join(''));
+  const { kb, port } = await start(t, paths, { usageDir, usageMs: 20 });
+
+  // First poll has run and the cache holds this file's result.
+  await waitFor(async () => (await getJson(port, '/api/board')).tasks.abc123?.usage?.total === 7);
+
+  appendFileSync(transcript, assistant('m2', 10, 10));
+  await waitFor(async () => (await getJson(port, '/api/board')).tasks.abc123.usage.total === 32);
+  assert.deepEqual((await getJson(port, '/api/board')).tasks.abc123.usage, { input: 11, cacheWrite: 4, cacheRead: 6, output: 11, total: 32 });
+
+  kb.stop();
+});

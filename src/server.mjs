@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { applyEvent, emptyBoard } from './board.mjs';
 import { createSource, readOpenTasks } from './source.mjs';
 import { createHub } from './sse.mjs';
-import { readUsage } from './usage.mjs';
+import { createUsageReader } from './usage.mjs';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -57,6 +57,8 @@ export function createKanban({
   let started = false;
   let polling = false;
   let usageTimer = null;
+  // One reader per server: its per-file cache survives between polls.
+  const usageReader = usageDir !== undefined ? createUsageReader() : null;
 
   function onEvent(ev) {
     try {
@@ -81,7 +83,7 @@ export function createKanban({
   // poll is scheduled only after this one ends, so polls never overlap.
   async function pollUsage() {
     try {
-      const usage = await readUsage(usageDir);
+      const usage = await usageReader.read(usageDir);
       if (!polling) return; // stopped while reading
       const ts = new Date().toISOString();
       for (const [id, u] of usage) {
