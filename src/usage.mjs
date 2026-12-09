@@ -42,18 +42,9 @@ function parseLine(text) {
   return value;
 }
 
-// Sum one transcript. Returns { taskId, totals } or null when the file
-// has no task line (or cannot be read).
-async function readFileUsage(path) {
-  let text;
-  try {
-    const info = await lstat(path);
-    if (!info.isFile() || info.size > MAX_FILE_BYTES) return null;
-    text = await readFile(path, 'utf8');
-  } catch {
-    return null;
-  }
-
+// Sum one transcript's text. Returns { taskId, totals } or null when the
+// text has no task line.
+function sumTranscript(text) {
   const lines = text.split('\n').map(parseLine);
   let taskId = null;
   for (const line of lines) {
@@ -95,44 +86,97 @@ async function subdirs(dir) {
   return entries.filter((e) => e.isDirectory()).map((e) => e.name);
 }
 
-// Map<taskId, {input, cacheWrite, cacheRead, output, total}> summed over
-// every session transcript under root. A missing or unreadable root gives
-// an empty Map.
-export async function readUsage(root) {
-  const usage = new Map();
-  try {
-    for (const agent of await subdirs(root)) {
-      const agentDir = join(root, agent);
-      let projects;
-      try {
-        projects = await subdirs(agentDir);
-      } catch {
-        continue;
-      }
-      for (const project of projects) {
-        const projectDir = join(agentDir, project);
-        let entries;
-        try {
-          entries = await readdir(projectDir, { withFileTypes: true });
-        } catch {
-          continue;
-        }
-        for (const entry of entries) {
-          if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
-          const result = await readFileUsage(join(projectDir, entry.name));
-          if (result === null) continue;
-          const sum = usage.get(result.taskId) ?? { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, total: 0 };
-          sum.input += result.totals.input;
-          sum.cacheWrite += result.totals.cacheWrite;
-          sum.cacheRead += result.totals.cacheRead;
-          sum.output += result.totals.output;
-          sum.total += result.totals.total;
-          usage.set(result.taskId, sum);
-        }
-      }
+// Create a usage reader with its own per-file cache. read(root) returns the
+// same Map as readUsage(root), but a transcript whose size and mtime are
+// unchanged since the last pass is not read again. Cache entries for files
+// not seen in a pass are dropped.
+//
+// options.onRead(path), if given, is called before each transcript is read
+// (for tests and diagnostics); it receives the path only.
+export function createUsageReader({ onRead } = {}) {
+  // Map<path, {mtimeMs, size, result}>; result is {taskId, totals} or null.
+  // Holds only the task id and counts, never transcript text.
+  const cache = new Map();
+
+  // Usage for one transcript file, from the cache when unchanged.
+  async function fileUsage(path, seen) {
+    seen.add(path);
+    let info;
+    try {
+      info = await lstat(path);
+    } catch {
+      cache.delete(path);
+      return null;
     }
-  } catch {
-    // Missing or unreadable root: report what was read so far (nothing, usually).
+    if (!info.isFile() || info.size > MAX_FILE_BYTES) {
+      cache.set(path, { mtimeMs: info.mtimeMs, size: info.size, result: null });
+      return null;
+    }
+    const hit = cache.get(path);
+    if (hit && hit.mtimeMs === info.mtimeMs && hit.size === info.size) return hit.result;
+
+    let result = null;
+    try {
+      if (onRead) onRead(path);
+      result = sumTranscript(await readFile(path, 'utf8'));
+    } catch {
+      result = null;
+    }
+    cache.set(path, { mtimeMs: info.mtimeMs, size: info.size, result });
+    return result;
   }
-  return usage;
+
+  return {
+    // Map<taskId, {input, cacheWrite, cacheRead, output, total}> summed over
+    // every session transcript under root. A missing or unreadable root gives
+    // an empty Map.
+    async read(root) {
+      const usage = new Map();
+      const seen = new Set();
+      try {
+        for (const agent of await subdirs(root)) {
+          const agentDir = join(root, agent);
+          let projects;
+          try {
+            projects = await subdirs(agentDir);
+          } catch {
+            continue;
+          }
+          for (const project of projects) {
+            const projectDir = join(agentDir, project);
+            let entries;
+            try {
+              entries = await readdir(projectDir, { withFileTypes: true });
+            } catch {
+              continue;
+            }
+            for (const entry of entries) {
+              if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
+              const result = await fileUsage(join(projectDir, entry.name), seen);
+              if (result === null) continue;
+              const sum = usage.get(result.taskId) ?? { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, total: 0 };
+              sum.input += result.totals.input;
+              sum.cacheWrite += result.totals.cacheWrite;
+              sum.cacheRead += result.totals.cacheRead;
+              sum.output += result.totals.output;
+              sum.total += result.totals.total;
+              usage.set(result.taskId, sum);
+            }
+          }
+        }
+      } catch {
+        // Missing or unreadable root: report what was read so far (nothing, usually).
+      }
+      // Files gone from this pass no longer count.
+      for (const path of cache.keys()) {
+        if (!seen.has(path)) cache.delete(path);
+      }
+      return usage;
+    },
+  };
+}
+
+// One-shot read with a fresh cache (no reuse between calls).
+export async function readUsage(root) {
+  return createUsageReader().read(root);
 }
