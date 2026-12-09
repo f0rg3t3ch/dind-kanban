@@ -12,7 +12,11 @@ const isPlainObject = (v) => {
 
 const zeroCounts = () => ({ assigned: 0, working: 0, done: 0, blocked: 0, cancelled: 0 });
 
-const emptySummary = () => ({ total: 0, byColumn: zeroCounts(), roots: [] });
+const TOKEN_KEYS = ['input', 'cacheWrite', 'cacheRead', 'output'];
+
+const zeroTokens = () => ({ input: 0, cacheWrite: 0, cacheRead: 0, output: 0, total: 0 });
+
+const emptySummary = () => ({ total: 0, byColumn: zeroCounts(), roots: [], tokens: zeroTokens() });
 
 const str = (v) => (typeof v === 'string' ? v : '');
 
@@ -29,6 +33,25 @@ function validTasks(tasks) {
     byId.set(id, task);
   }
   return byId;
+}
+
+// Token counts for one task. Only the four counted fields are read; usage.total is recomputed, never trusted.
+// A field counts only when it is a non-negative safe integer; anything else counts as 0.
+function tokensOf(task) {
+  const out = zeroTokens();
+  const usage = task.usage;
+  if (!isObject(usage)) return out;
+  for (const key of TOKEN_KEYS) {
+    const v = usage[key];
+    if (Number.isSafeInteger(v) && v >= 0) out[key] = v;
+    out.total += out[key];
+  }
+  return out;
+}
+
+function addTokens(acc, tokens) {
+  for (const key of [...TOKEN_KEYS, 'total']) acc[key] += tokens[key];
+  return acc;
 }
 
 function tally(tasks) {
@@ -59,7 +82,8 @@ function compareRoots(a, b) {
  * Each root carries counts for its direct children only (one level).
  * Never throws: anything that is not a usable state gives an empty summary.
  * @param {unknown} state board state ({ tasks: { [id]: task } })
- * @returns {{total: number, byColumn: Record<string, number>, roots: Array<{id: string, goal: string, agent: string, role: string, column: string, children: {total: number, byColumn: Record<string, number>}}>}}
+ * tokens sums usage over all valid tasks; each root's tokens is its own task's usage only.
+ * @returns {{total: number, byColumn: Record<string, number>, tokens: {input: number, cacheWrite: number, cacheRead: number, output: number, total: number}, roots: Array<{id: string, goal: string, agent: string, role: string, column: string, children: {total: number, byColumn: Record<string, number>}, tokens: {input: number, cacheWrite: number, cacheRead: number, output: number, total: number}}>}}
  */
 export function summarizePlan(state) {
   try {
@@ -84,9 +108,12 @@ export function summarizePlan(state) {
     keyed.sort((a, b) => compareRoots(a, b));
 
     const all = tally(valid);
+    const tokens = zeroTokens();
+    for (const task of valid) addTokens(tokens, tokensOf(task));
     return {
       total: all.total,
       byColumn: all.byColumn,
+      tokens,
       roots: keyed.map(({ task }) => ({
         id: task.id,
         goal: str(task.goal),
@@ -94,6 +121,7 @@ export function summarizePlan(state) {
         role: str(task.role),
         column: task.column,
         children: tally(childrenOf.get(task.id) ?? []),
+        tokens: tokensOf(task),
       })),
     };
   } catch {

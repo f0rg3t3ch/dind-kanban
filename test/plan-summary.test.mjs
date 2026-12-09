@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { summarizePlan } from '../web/plan-summary.mjs';
 
 const ZERO = { assigned: 0, working: 0, done: 0, blocked: 0, cancelled: 0 };
-const EMPTY = { total: 0, byColumn: ZERO, roots: [] };
+const ZTOK = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, total: 0 };
+const EMPTY = { total: 0, byColumn: ZERO, roots: [], tokens: ZTOK };
 
 const task = (id, over = {}) => ({
   id,
@@ -200,10 +201,10 @@ test('root entries carry only id, goal, agent, role, column, children', () => {
     }),
   );
   const s = summarizePlan(state);
-  assert.deepEqual(Object.keys(s.roots[0]).sort(), ['agent', 'children', 'column', 'goal', 'id', 'role']);
+  assert.deepEqual(Object.keys(s.roots[0]).sort(), ['agent', 'children', 'column', 'goal', 'id', 'role', 'tokens']);
   assert.deepEqual(Object.keys(s.roots[0].children).sort(), ['byColumn', 'total']);
   const json = JSON.stringify(s);
-  for (const word of ['SECRET', 'secret/file', 'token', 'history']) {
+  for (const word of ['SECRET', 'secret/file', 'history']) {
     assert.equal(json.includes(word), false, `leaked ${word}`);
   }
 });
@@ -219,6 +220,7 @@ test('missing or non-string text fields become empty strings', () => {
     role: '',
     column: 'done',
     children: { total: 0, byColumn: ZERO },
+    tokens: ZTOK,
   });
 });
 
@@ -246,4 +248,93 @@ test('a throwing getter gives the empty summary instead of throwing', () => {
     },
   });
   assert.deepEqual(summarizePlan({ tasks }), EMPTY);
+});
+
+const usage = (over) => ({ input: 0, cacheWrite: 0, cacheRead: 0, output: 0, ...over });
+const tok = (over) => ({ ...ZTOK, ...over });
+
+test('tokens sum usage across all valid tasks, finished and cancelled included', () => {
+  const state = stateOf(
+    task('a', { column: 'working', usage: usage({ input: 10, cacheWrite: 1, cacheRead: 2, output: 3 }) }),
+    task('b', { column: 'done', usage: usage({ input: 5, cacheWrite: 0, cacheRead: 4, output: 6 }) }),
+    task('c', { column: 'cancelled', usage: usage({ input: 100, output: 200 }) }),
+  );
+  const s = summarizePlan(state);
+  assert.deepEqual(s.tokens, tok({ input: 115, cacheWrite: 1, cacheRead: 6, output: 209, total: 331 }));
+});
+
+test('a null usage counts as zero tokens', () => {
+  const s = summarizePlan(stateOf(task('a', { usage: null }), task('b', { usage: usage({ output: 7 }) })));
+  assert.deepEqual(s.tokens, tok({ output: 7, total: 7 }));
+});
+
+test('a missing usage or a non-object usage counts as zero', () => {
+  const s = summarizePlan(stateOf(task('a'), task('b', { usage: 42 }), task('c', { usage: [1, 2, 3] })));
+  assert.deepEqual(s.tokens, ZTOK);
+});
+
+test('negative, float, string and unsafe fields count as zero', () => {
+  const s = summarizePlan(
+    stateOf(
+      task('a', {
+        usage: { input: -5, cacheWrite: 1.5, cacheRead: '9', output: Number.MAX_SAFE_INTEGER + 2 },
+      }),
+      task('b', { usage: usage({ input: 4, output: Infinity, cacheRead: NaN }) }),
+    ),
+  );
+  assert.deepEqual(s.tokens, tok({ input: 4, total: 4 }));
+});
+
+test('missing usage fields count as zero', () => {
+  const s = summarizePlan(stateOf(task('a', { usage: { output: 8 } })));
+  assert.deepEqual(s.tokens, tok({ output: 8, total: 8 }));
+});
+
+test('invalid tasks are skipped when summing tokens', () => {
+  const state = stateOf(task('good', { usage: usage({ input: 3 }) }));
+  state.tasks.badcol = { id: 'badcol', column: 'nope', usage: usage({ input: 1000 }) };
+  state.tasks.noid = { column: 'done', usage: usage({ input: 2000 }) };
+  state.tasks.nul = null;
+  const s = summarizePlan(state);
+  assert.deepEqual(s.tokens, tok({ input: 3, total: 3 }));
+});
+
+test('a repeated id contributes tokens only from its first entry', () => {
+  const state = { tasks: {
+    a: task('dup', { usage: usage({ input: 1 }) }),
+    b: task('dup', { column: 'blocked', usage: usage({ input: 50 }) }),
+  } };
+  assert.deepEqual(summarizePlan(state).tokens, tok({ input: 1, total: 1 }));
+});
+
+test('the empty summary has zero tokens', () => {
+  assert.deepEqual(summarizePlan(null).tokens, ZTOK);
+  assert.deepEqual(summarizePlan({ tasks: {} }).tokens, ZTOK);
+});
+
+test('usage.total is ignored: total is recomputed from the four fields', () => {
+  const s = summarizePlan(stateOf(task('a', { usage: usage({ input: 4, output: 6, total: 999 }) })));
+  assert.deepEqual(s.tokens, tok({ input: 4, output: 6, total: 10 }));
+  assert.equal(s.roots[0].tokens.total, 10);
+});
+
+test('extra keys in usage are not copied', () => {
+  const s = summarizePlan(
+    stateOf(task('a', { usage: { input: 1, model: 'SECRET-MODEL', extra: 9, total: 1 } })),
+  );
+  assert.deepEqual(Object.keys(s.tokens).sort(), ['cacheRead', 'cacheWrite', 'input', 'output', 'total']);
+  assert.equal(JSON.stringify(s).includes('SECRET-MODEL'), false);
+  assert.equal(JSON.stringify(s).includes('extra'), false);
+});
+
+test('root tokens hold only that root\'s own usage, not its children', () => {
+  const state = stateOf(
+    task('R', { usage: usage({ input: 1, output: 2 }) }),
+    task('K1', { fromTask: 'R', usage: usage({ input: 10 }) }),
+    task('K2', { fromTask: 'R', usage: usage({ output: 20 }) }),
+    task('solo', { createdAt: '2026-12-01T00:00:00.000Z' }),
+  );
+  const s = summarizePlan(state);
+  assert.deepEqual(s.tokens, tok({ input: 11, output: 22, total: 33 }));
+  assert.deepEqual(s.roots.map((r) => r.tokens), [tok({ input: 1, output: 2, total: 3 }), ZTOK]);
 });
