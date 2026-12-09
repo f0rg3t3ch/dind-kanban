@@ -4,6 +4,9 @@ import { renderCard, renderAgent, renderDetail, columnOf, formatAge } from './re
 import { renderNetwork } from './network.mjs';
 import { summarizePlan } from './plan-summary.mjs';
 import { renderPlan } from './plan.mjs';
+import { initTabs } from './tabs.mjs';
+import { summarizeTokens } from './token-summary.mjs';
+import { renderTokens } from './tokens.mjs';
 
 const MOVE_MS = 400;
 const FLASH_MS = 1000;
@@ -20,6 +23,14 @@ let state = { tasks: {}, agents: {} };
 const conn = document.getElementById('conn');
 const agentsEl = document.getElementById('agents');
 const planEl = document.getElementById('plan');
+const tokensBody = document.querySelector('#tokens .tokens-body');
+let storage = null; // localStorage, or null when the browser blocks it
+try {
+  storage = window.localStorage ?? null;
+} catch {
+  storage = null;
+}
+const tabs = initTabs(document.querySelector('[role="tablist"]'), { storage });
 const netWrap = document.querySelector('#network .net-wrap');
 const boardEl = document.getElementById('board');
 const detailEl = document.getElementById('detail');
@@ -74,6 +85,10 @@ function renderPlanView() {
   if (planEl) planEl.innerHTML = renderPlan(summarizePlan(state));
 }
 
+function renderTokensView() {
+  if (tokensBody) tokensBody.innerHTML = renderTokens(summarizeTokens(state));
+}
+
 function updateTitle() {
   document.title = `Mesh Kanban (${columnOf(state, 'working').length} working)`;
 }
@@ -91,6 +106,7 @@ function renderAll() {
   updateTitle();
   renderNetworkView();
   renderPlanView();
+  renderTokensView();
 }
 
 function findCard(id) {
@@ -232,11 +248,13 @@ function applyTask(data) {
     renderAgents();
     renderNetworkView();
     renderPlanView();
+    renderTokensView();
     return;
   }
 
   if (data.event?.type === 'usage' && patchCardInPlace(task)) {
     renderPlanView();
+    renderTokensView();
     refreshDetail();
     return;
   }
@@ -260,6 +278,7 @@ function applyTask(data) {
   updateTitle();
   renderNetworkView();
   renderPlanView();
+  renderTokensView();
   refreshDetail();
 }
 
@@ -376,6 +395,10 @@ detailEl.addEventListener('close', () => {
   detailHtml = null;
   if ((window.location.hash ?? '').startsWith(HASH_PREFIX)) window.location.hash = '';
   const target = from?.isConnected ? from : (findPlanRow(key) ?? (id !== null ? findCard(id) : null));
+  // A target inside a hidden view (the tab was switched while the dialog was open) is unreachable:
+  // select its tab first, so the panel shows and the focus lands.
+  const panel = target?.closest('[role="tabpanel"]');
+  if (panel?.hidden) tabs?.select(panel.getAttribute('aria-labelledby'));
   target?.focus();
 });
 
