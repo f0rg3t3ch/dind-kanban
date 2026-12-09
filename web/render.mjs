@@ -28,12 +28,38 @@ export function formatAge(fromIso, nowMs) {
 
 const text = (v) => escapeHtml(v ?? '');
 
+// Token count as a short string: '999', '1.5k', '12k', '2.5M'. '' for non-finite or negative input.
+// Each unit is tried after rounding, so 999950 becomes '1M' rather than '1000k'.
+export function formatTokens(n) {
+  if (!Number.isFinite(n) || n < 0) return '';
+  const fmt = (v) => v.toFixed(1).replace(/\.0$/, '');
+  if (n < 1000) return String(n);
+  if (n < 1e6) {
+    const k = Number((n / 1e3).toFixed(1));
+    if (k < 1000) return `${fmt(k)}k`;
+  }
+  return `${fmt(n / 1e6)}M`;
+}
+
+// Thousands-grouped integer, e.g. 1234567 -> '1,234,567'. '' for non-finite or negative input.
+export function groupDigits(n) {
+  if (!Number.isFinite(n) || n < 0) return '';
+  return String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+// The usage object when it has a finite, non-negative total; null otherwise.
+const validUsage = (u) => (u && typeof u === 'object' && Number.isFinite(u.total) && u.total >= 0 ? u : null);
+
 export function renderCard(task, nowMs) {
   const t = task ?? {};
   const resultText = t.result ?? t.error ?? '';
   const classes = t.fromTask ? 'card sub' : 'card';
   const files = Array.isArray(t.files) && t.files.length > 0
     ? `<ul class="files">${t.files.map((f) => `<li>${text(f)}</li>`).join('')}</ul>`
+    : '';
+  const usage = validUsage(t.usage);
+  const tokens = usage
+    ? `<span class="tokens" title="${text(groupDigits(usage.total))} tokens">${text(formatTokens(usage.total))} tok</span>`
     : '';
   return [
     `<article class="${escapeHtml(classes)}" tabindex="0" role="button" aria-haspopup="dialog" data-id="${text(t.id)}" data-role="${text(t.role)}" data-column="${text(t.column)}">`,
@@ -45,6 +71,7 @@ export function renderCard(task, nowMs) {
     files,
     '<div class="meta">',
     `<span class="repo">${text(t.repo)}</span>`,
+    tokens,
     `<time class="age" datetime="${text(t.updatedAt)}">${text(formatAge(t.updatedAt, nowMs))}</time>`,
     '</div>',
     `<p class="result">${text(resultText)}</p>`,
@@ -57,9 +84,17 @@ const empty = (v) => v == null || v === '';
 // One <dt>/<dd> row, or '' when the value is null or empty.
 const row = (label, valueHtml, value) => (empty(value) ? '' : `<dt>${label}</dt><dd>${valueHtml}</dd>`);
 
+// Total plus per-kind breakdown for the details dialog, e.g. '1,500 (input 1,000 · ...)'.
+const tokensHtml = (u) => (u
+  ? `${text(groupDigits(u.total))} <span class="tokens-breakdown">(input ${text(groupDigits(u.input))}`
+    + ` · cache write ${text(groupDigits(u.cacheWrite))} · cache read ${text(groupDigits(u.cacheRead))}`
+    + ` · output ${text(groupDigits(u.output))})</span>`
+  : '');
+
 // Details dialog body for one task. nowMs is used only for history ages.
 export function renderDetail(task, nowMs) {
   const t = task ?? {};
+  const usage = validUsage(t.usage);
   const isError = !empty(t.error) && empty(t.result);
   const resultText = isError ? t.error : t.result;
   const fileItems = Array.isArray(t.files) ? t.files.filter((f) => typeof f === 'string') : [];
@@ -74,6 +109,7 @@ export function renderDetail(task, nowMs) {
     row('Column', text(t.column), t.column),
     row('From', text(t.from), t.from),
     row('Check', `<code>${text(t.check)}</code>`, t.check),
+    row('Tokens', tokensHtml(usage), usage && usage.total),
     row('Parent', `<button type="button" class="detail-parent" data-open="${text(t.fromTask)}">${text(t.fromTask)}</button>`, t.fromTask),
   ].join('');
   const result = empty(resultText) ? '' : [
