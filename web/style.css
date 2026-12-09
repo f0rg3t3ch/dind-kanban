@@ -29,6 +29,13 @@
   --c-blocked: #f87171;
   --c-cancelled: #94a3b8;
 
+  /* text variants of the column accents: dark keeps the bright accent, light uses AA-safe darker ones */
+  --c-assigned-text: var(--c-assigned);
+  --c-working-text: var(--c-working);
+  --c-done-text: var(--c-done);
+  --c-blocked-text: var(--c-blocked);
+  --c-cancelled-text: var(--c-cancelled);
+
   /* connection dot */
   --live: #4ade80;
   --connecting: #fbbf24;
@@ -79,6 +86,12 @@
     --c-blocked: #dc2626;
     --c-cancelled: #64748b;
 
+    --c-assigned-text: #1d4ed8;
+    --c-working-text: #92400e;
+    --c-done-text: #166534;
+    --c-blocked-text: #b91c1c;
+    --c-cancelled-text: #475569;
+
     --live: #16a34a;
     --connecting: #d97706;
     --offline: #dc2626;
@@ -118,6 +131,12 @@
   --c-done: #16a34a;
   --c-blocked: #dc2626;
   --c-cancelled: #64748b;
+
+  --c-assigned-text: #1d4ed8;
+  --c-working-text: #92400e;
+  --c-done-text: #166534;
+  --c-blocked-text: #b91c1c;
+  --c-cancelled-text: #475569;
 
   --live: #16a34a;
   --connecting: #d97706;
@@ -251,7 +270,7 @@ body {
   min-width: 0;
   max-width: 220px;
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   border: 1px solid var(--border);
   font-size: 0.85rem;
@@ -259,19 +278,36 @@ body {
   transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
 }
 
+/* Name and role share one line; whichever is long gives way with an ellipsis */
 #agents .agent-name {
+  display: block;
+  min-width: 0;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-#agents .agent-task {
-  color: var(--muted);
-  font-size: 0.75rem;
+#agents .agent-name .role {
+  display: inline-block;
+  max-width: 50%;
+  margin-left: 6px;
+  vertical-align: bottom;
+  font-size: 0.72rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The goal wraps to two lines, then clamps */
+#agents .agent-task {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--muted);
+  font-size: 0.75rem;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 #agents .agent[data-busy="true"] {
@@ -487,7 +523,8 @@ svg.net .node-sub {
 
 /* Glass panels: solid surface first, frosted glass where backdrop-filter exists */
 .column,
-.network {
+.network,
+.plan {
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
@@ -495,7 +532,8 @@ svg.net .node-sub {
 
 @supports (backdrop-filter: blur(1px)) {
   .column,
-  .network {
+  .network,
+  .plan {
     background: var(--glass);
     backdrop-filter: blur(14px) saturate(140%);
     -webkit-backdrop-filter: blur(14px) saturate(140%);
@@ -504,6 +542,7 @@ svg.net .node-sub {
 
 .column {
   --accent: var(--muted);
+  --accent-text: var(--muted);
   border-top: 3px solid var(--accent);
   border-radius: var(--radius);
   padding: 12px;
@@ -515,22 +554,27 @@ svg.net .node-sub {
 
 .column[data-column="assigned"] {
   --accent: var(--c-assigned);
+  --accent-text: var(--c-assigned-text);
 }
 
 .column[data-column="working"] {
   --accent: var(--c-working);
+  --accent-text: var(--c-working-text);
 }
 
 .column[data-column="done"] {
   --accent: var(--c-done);
+  --accent-text: var(--c-done-text);
 }
 
 .column[data-column="blocked"] {
   --accent: var(--c-blocked);
+  --accent-text: var(--c-blocked-text);
 }
 
 .column[data-column="cancelled"] {
   --accent: var(--c-cancelled);
+  --accent-text: var(--c-cancelled-text);
 }
 
 .column h2 {
@@ -540,7 +584,7 @@ svg.net .node-sub {
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: var(--accent);
+  color: var(--accent-text);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -552,7 +596,7 @@ svg.net .node-sub {
   padding: 1px 8px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 0.75rem;
   font-weight: 650;
   text-align: center;
@@ -740,22 +784,27 @@ svg.net .node-sub {
   border-left-style: dashed;
 }
 
-/* Role tint: a small accent on the role label */
-.card[data-role="backend-agent"] .role {
-  color: var(--c-working);
+/* Role label: muted by default, tinted by role on cards, the agent strip and the plan */
+.role {
+  color: var(--muted);
 }
 
-.card[data-role="frontend-agent"] .role {
-  color: var(--c-assigned);
+/* Role tint: a small accent on the role label */
+[data-role="backend-agent"] .role {
+  color: var(--c-working-text);
+}
+
+[data-role="frontend-agent"] .role {
+  color: var(--c-assigned-text);
 }
 
 /* Result tint follows the column outcome */
 .card[data-column="done"] .result {
-  color: var(--c-done);
+  color: var(--c-done-text);
 }
 
 .card[data-column="blocked"] .result {
-  color: var(--c-blocked);
+  color: var(--c-blocked-text);
 }
 
 /* Flash on change: a ~1s highlight */
@@ -913,7 +962,7 @@ svg.net .node-sub {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--c-assigned);
+  color: var(--c-assigned-text);
   font: inherit;
   text-align: left;
   text-decoration: underline;
@@ -1010,6 +1059,237 @@ svg.net .node-sub {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- Plan: progress of the plan, by column and by root task ---------- */
+
+.plan {
+  padding: 12px 16px 14px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.plan-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.plan h2 {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.plan-pct {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native progress elements, restyled the same way in every engine */
+.plan progress {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--chip);
+  overflow: hidden;
+}
+
+.plan progress.plan-child-progress {
+  height: 6px;
+}
+
+.plan progress::-webkit-progress-bar {
+  background: var(--chip);
+  border-radius: 999px;
+}
+
+.plan progress::-webkit-progress-value {
+  background: var(--c-done);
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+
+.plan progress::-moz-progress-bar {
+  background: var(--c-done);
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+
+.plan li[data-column] {
+  --accent: var(--muted);
+  --accent-text: var(--muted);
+}
+
+.plan li[data-column="assigned"] {
+  --accent: var(--c-assigned);
+  --accent-text: var(--c-assigned-text);
+}
+
+.plan li[data-column="working"] {
+  --accent: var(--c-working);
+  --accent-text: var(--c-working-text);
+}
+
+.plan li[data-column="done"] {
+  --accent: var(--c-done);
+  --accent-text: var(--c-done-text);
+}
+
+.plan li[data-column="blocked"] {
+  --accent: var(--c-blocked);
+  --accent-text: var(--c-blocked-text);
+}
+
+.plan li[data-column="cancelled"] {
+  --accent: var(--c-cancelled);
+  --accent-text: var(--c-cancelled-text);
+}
+
+.plan-columns {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.plan-columns li[data-column] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+}
+
+.plan-count {
+  color: var(--accent-text);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.plan-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.plan-roots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plan-roots li[data-column] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The root task is a full-width button; its content wraps down to 320px */
+.plan-root {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.plan-root:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-lift);
+}
+
+.plan-root:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.plan-goal {
+  flex-basis: 100%;
+  min-width: 0;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.plan-root .agent {
+  min-width: 0;
+  font-weight: 650;
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-root .role {
+  min-width: 0;
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-frac {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- Narrow screens: columns scroll sideways ---------- */
 
 @media (max-width: 899px) {
@@ -1039,12 +1319,19 @@ svg.net .node-sub {
     scroll-behavior: auto !important;
   }
 
-  .card:hover {
+  .card:hover,
+  .plan-root:hover {
     transform: none;
   }
 
   .card.moving {
     will-change: auto;
+  }
+
+  /* Progress bars jump to their value instead of sliding */
+  .plan progress::-webkit-progress-value,
+  .plan progress::-moz-progress-bar {
+    transition: none;
   }
 
   /* Static highlight in place of the flash animation */
