@@ -30,5 +30,17 @@ Running in the dind container (Node 26 from the agent image; the state dir is mo
 
     docker run -d --name kanban --restart unless-stopped --user 0:0 --entrypoint node \
       -e KANBAN_EVENTS=/stack/state/assign/events.jsonl -e KANBAN_ASSIGN_DIR=/stack/state/assign \
+      -e KANBAN_USAGE_DIR=/usage \
       -p 7100:7100 -v /stack/workspace/lead/dind-kanban:/app:ro \
-      -v /stack/state/assign:/stack/state/assign:ro -w /app pi-agent bin/kanban.mjs
+      -v /stack/state/assign:/stack/state/assign:ro \
+      -v /stack/state/agent-a/.claude/projects:/usage/agent-a:ro \
+      -v /stack/state/agent-b/.claude/projects:/usage/agent-b:ro \
+      -v /stack/state/agent-c/.claude/projects:/usage/agent-c:ro \
+      -v /stack/state/agent-d/.claude/projects:/usage/agent-d:ro \
+      -w /app pi-agent bin/kanban.mjs
+
+## Token usage
+
+With `KANBAN_USAGE_DIR` set, each task card and the task details dialog show that task's token usage, and the Plan panel shows a running total across the plan. The server reads only task ids and token counts from the agents' Claude Code transcripts (`<dir>/<agent>/<project>/<session>.jsonl`); message content is not kept. Off by default.
+
+Mount only each agent's transcripts directory, read-only, one per agent, as in the example above. Do not mount the whole home directory: it holds credentials.
