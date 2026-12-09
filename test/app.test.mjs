@@ -241,9 +241,9 @@ const FIXTURE = `<div class="tabs" role="tablist" aria-label="Views">`
   + `<main id="board">${COLUMNS.map((c) => `<section class="column" data-column="${c}">`
     + `<h2>${c}</h2><span class="count">0</span><div class="cards"></div></section>`).join('')}</main>`
   + `</div>`
-  + `<div class="view" id="view-tokens" role="tabpanel" aria-labelledby="tab-tokens" tabindex="0" hidden>`
+  + `<div class="view" id="view-tokens" role="tabpanel" aria-labelledby="tab-tokens" hidden>`
   + `<section id="tokens" class="tokens-view" aria-labelledby="tokens-title"><h2 id="tokens-title">Tokens</h2>`
-  + `<div class="tokens-body" tabindex="0" aria-labelledby="tokens-title"></div></section></div>`
+  + `<div class="tokens-body" role="region" tabindex="0" aria-labelledby="tokens-title"></div></section></div>`
   + `<dialog id="detail"><button type="button" class="detail-close">&times;</button><div class="detail-body"></div></dialog>`;
 
 function makeDocument() {
