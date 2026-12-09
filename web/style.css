@@ -1432,6 +1432,14 @@ svg.net .node-sub {
   outline-offset: 2px;
 }
 
+/* Each panel stacks its sections on the same rhythm as the body (--gap), so the network and the board are not glued together */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+
 .view[hidden] {
   display: none;
 }
@@ -1458,6 +1466,13 @@ svg.net .node-sub {
   gap: var(--gap);
   min-width: 0;
   overflow-x: auto;
+}
+
+/* Keyboard focus on the panel and on its scrollable body: the same 2px ring as .card, in the assigned blue (7.6:1 dark, 4.7:1 light on the page) */
+#view-tokens:focus-visible,
+.tokens-body:focus-visible {
+  outline: 2px solid var(--c-assigned);
+  outline-offset: 2px;
 }
 
 .tok-cards {
@@ -1549,6 +1564,18 @@ svg.net .node-sub {
 
 .tok-table .num {
   text-align: right;
+}
+
+/* Role in the table: the muted badge, a chip on the page background (muted on chip: 5.5:1 dark, 4.9:1 light) */
+.tok-table td > .role {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--chip);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
 .tok-table tfoot th,
