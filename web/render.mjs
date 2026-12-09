@@ -149,7 +149,7 @@ export function renderAgent(name, task) {
     ? `<span class="agent-task" title="${goal}">${goal}</span>`
     : '<span class="agent-task">idle</span>';
   return `<div class="agent" data-busy="${busy ? 'true' : 'false'}"${roleAttr}>`
-    + `<span class="agent-name">${text(name)}</span>`
+    + `<span class="agent-name" title="${text(name)}">${text(name)}</span>`
     + roleSpan
     + taskSpan
     + '</div>';
