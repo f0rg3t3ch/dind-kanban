@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { escapeHtml, formatAge, formatTokens, groupDigits, renderCard, renderDetail, renderAgent, columnOf } from '../web/render.mjs';
+import { escapeHtml, formatAge, formatTokens, groupDigits, tokenLabel, renderCard, renderDetail, renderAgent, columnOf } from '../web/render.mjs';
 
 const NOW = Date.parse('2026-11-30T12:00:00.000Z');
 const base = {
@@ -352,6 +352,8 @@ test('formatTokens table', () => {
   const cases = [
     [0, '0'], [999, '999'], [1000, '1k'], [1500, '1.5k'], [12000, '12k'],
     [999999, '1M'], [999950, '1M'], [1e6, '1M'], [2.5e6, '2.5M'],
+    [999949999, '999.9M'], [999950000, '1B'], [999999999, '1B'], [1e9, '1B'], [1.2e9, '1.2B'],
+    [1e12, '1000B'],
     [-1, ''], [NaN, ''], [Infinity, ''],
   ];
   for (const [n, want] of cases) assert.equal(formatTokens(n), want, `formatTokens(${n})`);
@@ -366,11 +368,24 @@ test('groupDigits inserts commas and rejects invalid input', () => {
   assert.equal(groupDigits(NaN), '');
 });
 
+test('groupDigits never uses exponent notation for huge or fractional values', () => {
+  assert.equal(groupDigits(Number.MAX_SAFE_INTEGER), '9,007,199,254,740,991');
+  assert.equal(groupDigits(1e21), '1,000,000,000,000,000,000,000');
+  assert.equal(groupDigits(2.9), '2');
+});
+
+test('tokenLabel singular, plural and grouped', () => {
+  assert.equal(tokenLabel(0), '0 tokens');
+  assert.equal(tokenLabel(1), '1 token');
+  assert.equal(tokenLabel(2), '2 tokens');
+  assert.equal(tokenLabel(1234), '1,234 tokens');
+});
+
 const withUsage = { input: 1000, cacheWrite: 200, cacheRead: 30000, output: 500, total: 31700 };
 
 test('renderCard shows the token span with a grouped title when usage is set', () => {
   const html = renderCard({ ...base, usage: withUsage }, NOW);
-  assert.ok(html.includes('<span class="tokens" title="31,700 tokens">31.7k tok</span>'));
+  assert.ok(html.includes('<span class="tokens" title="31,700 tokens">31.7k tokens</span>'));
   assert.ok(html.indexOf('class="repo"') < html.indexOf('class="tokens"'));
   assert.ok(html.indexOf('class="tokens"') < html.indexOf('class="age"'));
 });
@@ -384,13 +399,29 @@ test('renderCard has no token span when usage is null, missing or invalid', () =
 
 test('renderCard escapes token output', () => {
   const html = renderCard({ ...base, usage: { total: 12000 } }, NOW);
-  assert.ok(html.includes('<span class="tokens" title="12,000 tokens">12k tok</span>'));
+  assert.ok(html.includes('<span class="tokens" title="12,000 tokens">12k tokens</span>'));
+});
+
+test('renderCard shows "1 token" for a total of 1', () => {
+  const html = renderCard({ ...base, usage: { total: 1 } }, NOW);
+  assert.ok(html.includes('<span class="tokens" title="1 token">1 token</span>'));
+});
+
+test('renderCard shows a short count with a grouped title', () => {
+  const html = renderCard({ ...base, usage: { total: 48200 } }, NOW);
+  assert.ok(html.includes('<span class="tokens" title="48,200 tokens">48.2k tokens</span>'));
+});
+
+test('renderCard hides the token span when the total is 0', () => {
+  const html = renderCard({ ...base, usage: { total: 0 } }, NOW);
+  assert.ok(!html.includes('class="tokens"'));
+  assert.equal(html, renderCard(base, NOW));
 });
 
 test('renderDetail adds a Tokens row after Check with grouped breakdown', () => {
   const html = renderDetail({ ...base, check: 'npm test', usage: withUsage }, NOW);
   assert.ok(html.includes(
-    '<dt>Tokens</dt><dd>31,700 <span class="tokens-breakdown">(input 1,000 · cache write 200 · cache read 30,000 · output 500)</span></dd>',
+    '<dt>Tokens</dt><dd>31,700 tokens <span class="tokens-breakdown">(input 1,000 · cache write 200 · cache read 30,000 · output 500)</span></dd>',
   ));
   assert.ok(html.indexOf('<dt>Check</dt>') < html.indexOf('<dt>Tokens</dt>'));
 });
@@ -399,4 +430,13 @@ test('renderDetail omits the Tokens row when usage is null or has no finite tota
   assert.ok(!renderDetail({ ...base, usage: null }, NOW).includes('Tokens'));
   assert.ok(!renderDetail({ ...base, usage: { total: 'x', input: 1 } }, NOW).includes('Tokens'));
   assert.ok(!renderDetail(base, NOW).includes('Tokens'));
+});
+
+test('renderDetail omits the Tokens row when the total is 0', () => {
+  assert.ok(!renderDetail({ ...base, usage: { ...withUsage, total: 0 } }, NOW).includes('Tokens'));
+});
+
+test('renderDetail says "1 token" for a total of 1', () => {
+  const html = renderDetail({ ...base, usage: { input: 1, cacheWrite: 0, cacheRead: 0, output: 0, total: 1 } }, NOW);
+  assert.ok(html.includes('<dd>1 token <span class="tokens-breakdown">'));
 });
