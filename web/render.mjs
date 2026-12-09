@@ -105,9 +105,17 @@ export function renderDetail(task, nowMs) {
 
 export function renderAgent(name, task) {
   const busy = task != null;
-  return `<div class="agent" data-busy="${busy ? 'true' : 'false'}">`
+  const role = busy && task.role ? text(task.role) : '';
+  const roleAttr = role ? ` data-role="${role}"` : '';
+  const roleSpan = role ? `<span class="role" title="${role}">${role}</span>` : '';
+  const goal = busy ? text(task.goal) : '';
+  const taskSpan = busy
+    ? `<span class="agent-task" title="${goal}">${goal}</span>`
+    : '<span class="agent-task">idle</span>';
+  return `<div class="agent" data-busy="${busy ? 'true' : 'false'}"${roleAttr}>`
     + `<span class="agent-name">${text(name)}</span>`
-    + `<span class="agent-task">${busy ? text(task.goal) : 'idle'}</span>`
+    + roleSpan
+    + taskSpan
     + '</div>';
 }
 
