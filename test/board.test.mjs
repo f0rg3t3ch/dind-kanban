@@ -150,7 +150,7 @@ test('token, context and unknown fields never reach state', () => {
   assert.ok(!json.includes('"token"'));
   assert.equal(state.tasks.t1.check, 'npm test');
   const allowed = new Set(['id', 'agent', 'role', 'repo', 'goal', 'files', 'from', 'fromTask',
-    'check', 'column', 'status', 'result', 'open', 'error', 'createdAt', 'updatedAt', 'history']);
+    'check', 'column', 'status', 'result', 'open', 'error', 'createdAt', 'updatedAt', 'history', 'usage']);
   for (const key of Object.keys(state.tasks.t1)) assert.ok(allowed.has(key), key);
 });
 
@@ -366,4 +366,104 @@ test('a late cancelled does not overwrite a done task', () => {
     { ts: T2, type: 'cancelled', id: 't1', agent: 'alpha' },
   ]);
   assert.equal(state.tasks.t1.column, 'done');
+});
+
+// ---- usage events ----
+
+const usage = (over = {}) => ({ input: 10, cacheWrite: 2, cacheRead: 30, output: 5, ...over });
+const usageEv = (id, u, ts = T2) => ({ ts, type: 'usage', id, usage: u });
+
+test('a fresh assigned task has usage null', () => {
+  const { task } = applyEvent(emptyBoard(), assigned());
+  assert.equal(task.usage, null);
+});
+
+test('usage sets the four counts and their total on the task', () => {
+  const { state } = run([assigned()]);
+  const r = applyEvent(state, usageEv('t1', usage()));
+  assert.deepEqual(r.task.usage, { input: 10, cacheWrite: 2, cacheRead: 30, output: 5, total: 47 });
+  assert.deepEqual(r.state.tasks.t1.usage, r.task.usage);
+});
+
+test('usage applies to done, blocked and cancelled tasks', () => {
+  const finals = [
+    [{ ts: T1, type: 'finished', id: 't1', agent: 'alpha', status: 'done' }, 'done'],
+    [{ ts: T1, type: 'finished', id: 't1', agent: 'alpha', status: 'blocked' }, 'blocked'],
+    [{ ts: T1, type: 'cancelled', id: 't1', agent: 'alpha' }, 'cancelled'],
+  ];
+  for (const [ev, column] of finals) {
+    const { state } = run([assigned(), ev]);
+    assert.equal(state.tasks.t1.column, column);
+    const r = applyEvent(state, usageEv('t1', usage({ output: 9 })));
+    assert.equal(r.task.usage.output, 9, column);
+    assert.equal(r.task.usage.total, 10 + 2 + 30 + 9, column);
+    assert.equal(r.task.column, column, column);
+  }
+});
+
+test('usage on an unknown task id is ignored', () => {
+  const { state } = run([assigned()]);
+  const r = applyEvent(state, usageEv('nope', usage()));
+  assert.equal(r.task, null);
+  assert.equal(r.state, state);
+});
+
+test('usage with a missing, negative, float, NaN, Infinity, string or unsafe count is ignored', () => {
+  const { state } = run([assigned()]);
+  const bad = [
+    null,
+    'usage',
+    [],
+    { input: 1, cacheWrite: 1, cacheRead: 1 },
+    usage({ input: undefined }),
+    usage({ output: -1 }),
+    usage({ cacheRead: 1.5 }),
+    usage({ input: NaN }),
+    usage({ cacheWrite: Infinity }),
+    usage({ output: '5' }),
+    usage({ input: null }),
+    usage({ input: Number.MAX_SAFE_INTEGER + 1 }),
+    usage({ input: Number.MAX_SAFE_INTEGER, output: 1 }), // total would be unsafe
+  ];
+  for (const u of bad) {
+    const r = applyEvent(state, usageEv('t1', u));
+    assert.equal(r.task, null, JSON.stringify(u));
+    assert.equal(r.state, state, JSON.stringify(u));
+  }
+  const noField = applyEvent(state, { ts: T2, type: 'usage', id: 't1' });
+  assert.equal(noField.task, null);
+  assert.equal(noField.state, state);
+});
+
+test('extra keys on usage, such as token, are never copied into state', () => {
+  const { state } = run([assigned()]);
+  const r = applyEvent(state, usageEv('t1', usage({ token: 'SECRET-TOKEN', model: 'x' })));
+  assert.deepEqual(Object.keys(r.task.usage).sort(), ['cacheRead', 'cacheWrite', 'input', 'output', 'total']);
+  assert.ok(!JSON.stringify(r.state).includes('SECRET-TOKEN'));
+});
+
+test('identical usage is a no-op and returns the same state object', () => {
+  const first = applyEvent(run([assigned()]).state, usageEv('t1', usage()));
+  const again = applyEvent(first.state, usageEv('t1', usage()));
+  assert.equal(again.task, null);
+  assert.equal(again.state, first.state);
+});
+
+test('changed usage replaces the previous counts', () => {
+  const first = applyEvent(run([assigned()]).state, usageEv('t1', usage()));
+  const second = applyEvent(first.state, usageEv('t1', usage({ output: 50 })));
+  assert.equal(second.task.usage.output, 50);
+  assert.equal(second.task.usage.total, 10 + 2 + 30 + 50);
+  assert.equal(first.state.tasks.t1.usage.output, 5, 'previous state is not mutated');
+});
+
+test('usage leaves column, history, updatedAt and agents unchanged', () => {
+  const { state } = run([assigned(), { ts: T1, type: 'started', id: 't1', agent: 'alpha' }]);
+  const before = state.tasks.t1;
+  const r = applyEvent(state, usageEv('t1', usage(), T2));
+  const after = r.state.tasks.t1;
+  assert.equal(after.column, before.column);
+  assert.deepEqual(after.history, before.history);
+  assert.equal(after.updatedAt, before.updatedAt);
+  assert.equal(r.state.agents, state.agents);
 });
