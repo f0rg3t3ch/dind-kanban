@@ -210,6 +210,12 @@ function applyTask(data) {
     return;
   }
 
+  if (data.event?.type === 'usage' && patchCardInPlace(task)) {
+    renderPlanView();
+    refreshDetail();
+    return;
+  }
+
   const id = task.id;
   const oldEl = findCard(id);
   const oldRect = oldEl ? oldEl.getBoundingClientRect() : null;
@@ -230,6 +236,21 @@ function applyTask(data) {
   renderNetworkView();
   renderPlanView();
   refreshDetail();
+}
+
+// A usage event changes only the token count: swap the card's markup where it sits, with no
+// flash or move, and keep focus on it. Returns false when the card is not in the task's column,
+// so the caller takes the full path.
+function patchCardInPlace(task) {
+  const oldEl = findCard(task.id);
+  if (!oldEl || oldEl.dataset.column !== task.column) return false;
+
+  const hadFocus = oldEl.contains(document.activeElement);
+  state.tasks[task.id] = task;
+  const el = buildCard(task);
+  oldEl.replaceWith(el);
+  if (hadFocus) el.focus();
+  return true;
 }
 
 function updateAges() {
