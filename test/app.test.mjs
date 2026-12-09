@@ -62,6 +62,20 @@ class FakeEl {
     this.parent = null;
   }
 
+  replaceWith(node) {
+    const p = this.parent;
+    node.remove();
+    p.kids.splice(p.kids.indexOf(this), 1, node);
+    node.parent = p;
+    this.parent = null;
+  }
+
+  // True when node is this element or one of its descendants, as Node.contains does.
+  contains(node) {
+    for (let n = node; n; n = n.parent) if (n === this) return true;
+    return false;
+  }
+
   insertBefore(node, ref) {
     node.remove();
     node.parent = this;
@@ -210,6 +224,7 @@ function makeDocument() {
     getElementById: (id) => root.querySelector(`#${id}`),
     querySelector: (s) => root.querySelector(s),
     querySelectorAll: (s) => root.querySelectorAll(s),
+    get activeElement() { return root.querySelectorAll('#board .card').find((c) => c.focused) ?? null; },
     createElement: (tag) => new FakeEl(tag),
   };
 }
@@ -434,6 +449,62 @@ test('a task event moves a card to its new column, updates the counts and flashe
   assert.equal(cardsIn(doc, 'done')[0].classList.contains('flash'), true);
   assert.equal(doc.querySelectorAll('#board .card').length, 1, 'the old card is gone, not duplicated');
   assert.equal(doc.getElementById('agents').children[0].dataset.busy, 'false');
+});
+
+test('a usage event updates the token count in place: no flash, same position, focus kept', async () => {
+  const { doc } = await boot();
+  const es = sources[0];
+  openStream(es);
+  send(es, 'board', board([
+    T({ id: 't1', updatedAt: '2026-11-30T11:00:00.000Z' }),
+    T({ id: 't2', updatedAt: '2026-11-30T10:30:00.000Z' }),
+    T({ id: 't3', updatedAt: '2026-11-30T10:00:00.000Z' }),
+  ]));
+  const before = [...cardsIn(doc, 'working')];
+  before[1].focus();
+  const order = idsIn(doc, 'working');
+
+  send(es, 'task', {
+    event: { type: 'usage', ts: '2026-11-30T11:05:00.000Z', id: 't2' },
+    task: T({ id: 't2', updatedAt: '2026-11-30T10:30:00.000Z', usage: { total: 1500, input: 1000, output: 500 } }),
+    agents: {},
+  });
+
+  assert.deepEqual(idsIn(doc, 'working'), order, 'card order unchanged');
+  const after = [...cardsIn(doc, 'working')];
+  assert.notEqual(after[1], before[1], 'the card markup was replaced');
+  assert.match(after[1].querySelector('.tokens').textContent, /1\.5k tok/);
+  assert.equal(after.some((c) => c.classList.contains('flash')), false, 'no card flashes');
+  assert.equal(after[1].classList.contains('moving'), false);
+  assert.equal(doc.activeElement, after[1], 'focus stays on the updated card');
+  assert.equal(doc.querySelectorAll('#board .card').length, 3, 'no card duplicated');
+});
+
+test('a usage event for a card not in the task column falls back to the full path and flashes', async () => {
+  const { doc } = await boot();
+  const es = sources[0];
+  openStream(es);
+  send(es, 'board', board([T({ id: 't1' })]));
+
+  send(es, 'task', {
+    event: { type: 'usage', ts: '2026-11-30T11:05:00.000Z', id: 't1' },
+    task: T({ id: 't1', column: 'done', status: 'done', usage: { total: 10 } }),
+    agents: {},
+  });
+
+  assert.deepEqual(idsIn(doc, 'done'), ['t1']);
+  assert.equal(cardsIn(doc, 'done')[0].classList.contains('flash'), true);
+});
+
+test('a non-usage task event on a card in place still flashes', async () => {
+  const { doc } = await boot();
+  const es = sources[0];
+  openStream(es);
+  send(es, 'board', board([T({ id: 't1' })]));
+
+  send(es, 'task', { event: { type: 'started', ts: '2026-11-30T11:05:00.000Z', id: 't1' }, task: T({ id: 't1', goal: 'Changed' }), agents: {} });
+
+  assert.equal(cardsIn(doc, 'working')[0].classList.contains('flash'), true);
 });
 
 test('a task event for a new task inserts its card at the sorted position', async () => {
