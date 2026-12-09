@@ -28,8 +28,8 @@ export function formatAge(fromIso, nowMs) {
 
 const text = (v) => escapeHtml(v ?? '');
 
-// Token count as a short string: '999', '1.5k', '12k', '2.5M'. '' for non-finite or negative input.
-// Each unit is tried after rounding, so 999950 becomes '1M' rather than '1000k'.
+// Token count as a short string: '999', '1.5k', '12k', '2.5M', '1.2B'. '' for non-finite or negative input.
+// Each unit is tried after rounding, so 999950 becomes '1M' rather than '1000k' and 999950000 becomes '1B'.
 export function formatTokens(n) {
   if (!Number.isFinite(n) || n < 0) return '';
   const fmt = (v) => v.toFixed(1).replace(/\.0$/, '');
@@ -38,14 +38,30 @@ export function formatTokens(n) {
     const k = Number((n / 1e3).toFixed(1));
     if (k < 1000) return `${fmt(k)}k`;
   }
-  return `${fmt(n / 1e6)}M`;
+  if (n < 1e9) {
+    const m = Number((n / 1e6).toFixed(1));
+    if (m < 1000) return `${fmt(m)}M`;
+  }
+  return `${fmt(n / 1e9)}B`;
 }
 
 // Thousands-grouped integer, e.g. 1234567 -> '1,234,567'. '' for non-finite or negative input.
+// Beyond MAX_SAFE_INTEGER, String() would give exponent notation, so BigInt prints every digit.
 export function groupDigits(n) {
   if (!Number.isFinite(n) || n < 0) return '';
-  return String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const digits = n > Number.MAX_SAFE_INTEGER || !Number.isInteger(n)
+    ? BigInt(Math.floor(n)).toString()
+    : String(n);
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
+
+// Long form for titles and the details dialog: '1 token', '0 tokens', '31,700 tokens'.
+export function tokenLabel(n) {
+  return `${n === 1 ? '1 token' : groupDigits(n) + ' tokens'}`;
+}
+
+// Short form for the card: '1 token', '48.2k tokens'.
+const shortTokenLabel = (n) => (n === 1 ? '1 token' : `${formatTokens(n)} tokens`);
 
 // The usage object when it has a finite, non-negative total; null otherwise.
 const validUsage = (u) => (u && typeof u === 'object' && Number.isFinite(u.total) && u.total >= 0 ? u : null);
@@ -58,8 +74,8 @@ export function renderCard(task, nowMs) {
     ? `<ul class="files">${t.files.map((f) => `<li>${text(f)}</li>`).join('')}</ul>`
     : '';
   const usage = validUsage(t.usage);
-  const tokens = usage
-    ? `<span class="tokens" title="${text(groupDigits(usage.total))} tokens">${text(formatTokens(usage.total))} tok</span>`
+  const tokens = usage && usage.total > 0
+    ? `<span class="tokens" title="${text(tokenLabel(usage.total))}">${text(shortTokenLabel(usage.total))}</span>`
     : '';
   return [
     `<article class="${escapeHtml(classes)}" tabindex="0" role="button" aria-haspopup="dialog" data-id="${text(t.id)}" data-role="${text(t.role)}" data-column="${text(t.column)}">`,
@@ -86,7 +102,7 @@ const row = (label, valueHtml, value) => (empty(value) ? '' : `<dt>${label}</dt>
 
 // Total plus per-kind breakdown for the details dialog, e.g. '1,500 (input 1,000 · ...)'.
 const tokensHtml = (u) => (u
-  ? `${text(groupDigits(u.total))} <span class="tokens-breakdown">(input ${text(groupDigits(u.input))}`
+  ? `${text(tokenLabel(u.total))} <span class="tokens-breakdown">(input ${text(groupDigits(u.input))}`
     + ` · cache write ${text(groupDigits(u.cacheWrite))} · cache read ${text(groupDigits(u.cacheRead))}`
     + ` · output ${text(groupDigits(u.output))})</span>`
   : '');
@@ -109,7 +125,7 @@ export function renderDetail(task, nowMs) {
     row('Column', text(t.column), t.column),
     row('From', text(t.from), t.from),
     row('Check', `<code>${text(t.check)}</code>`, t.check),
-    row('Tokens', tokensHtml(usage), usage && usage.total),
+    row('Tokens', tokensHtml(usage), usage && usage.total > 0 ? usage.total : null),
     row('Parent', `<button type="button" class="detail-parent" data-open="${text(t.fromTask)}">${text(t.fromTask)}</button>`, t.fromTask),
   ].join('');
   const result = empty(resultText) ? '' : [
