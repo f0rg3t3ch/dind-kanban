@@ -25,6 +25,8 @@ const boardEl = document.getElementById('board');
 const detailEl = document.getElementById('detail');
 const detailBody = detailEl.querySelector('.detail-body');
 let openId = null; // id of the task shown in the details dialog, or null
+let detailHtml = null; // markup last rendered into the dialog body, to skip identical re-renders
+let opener = null; // element that had focus when the dialog opened, to return focus to on close
 let firstBoard = true;
 const cols = new Map();
 for (const colEl of document.querySelectorAll('#board section.column[data-column]')) {
@@ -170,17 +172,36 @@ function hashTaskId() {
 function openTask(id) {
   const task = state.tasks[id];
   if (!task) return;
+  if (!detailEl.open) opener = document.activeElement ?? null;
   openId = id;
-  detailBody.innerHTML = renderDetail(task, Date.now());
+  paintDetail(task);
   if (!detailEl.open) detailEl.showModal();
   window.location.hash = HASH_PREFIX + encodeURIComponent(id);
+}
+
+// Render the task into the dialog body. Identical markup is not written again. When the markup
+// changes, the focused control inside the body is replaced: focus goes back to the control with
+// the same class and data-open, or to the close button when there is no match.
+function paintDetail(task) {
+  const html = renderDetail(task, Date.now());
+  if (html === detailHtml) return;
+  const active = document.activeElement;
+  const inBody = active && active !== detailEl && detailBody.contains(active);
+  const cls = inBody ? active.getAttribute('class') : null;
+  const open = inBody ? active.dataset.open : undefined;
+  detailBody.innerHTML = html;
+  detailHtml = html;
+  if (!inBody) return;
+  const same = [...detailBody.querySelectorAll('*')].find((el) => el.getAttribute('class') === cls
+    && el.dataset.open === open);
+  (same ?? detailEl.querySelector('.detail-close'))?.focus();
 }
 
 // Keep an open dialog in step with its task: re-render it, or close it if the task is gone.
 function refreshDetail() {
   if (openId === null || !detailEl.open) return;
   const task = state.tasks[openId];
-  if (task) detailBody.innerHTML = renderDetail(task, Date.now());
+  if (task) paintDetail(task);
   else detailEl.close();
 }
 
@@ -330,12 +351,17 @@ detailEl.addEventListener('click', (e) => {
   }
 });
 
-// However the dialog closed, drop the task hash and return focus to the card.
+// However the dialog closed, drop the task hash and return focus to the element that opened it,
+// or to the task's card when that element has been removed from the page.
 detailEl.addEventListener('close', () => {
   const id = openId;
+  const from = opener;
   openId = null;
+  opener = null;
+  detailHtml = null;
   if ((window.location.hash ?? '').startsWith(HASH_PREFIX)) window.location.hash = '';
-  if (id !== null) findCard(id)?.focus();
+  const target = from?.isConnected ? from : (id !== null ? findCard(id) : null);
+  target?.focus();
 });
 
 window.addEventListener('hashchange', () => {

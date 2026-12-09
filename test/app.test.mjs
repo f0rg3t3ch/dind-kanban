@@ -52,7 +52,11 @@ class FakeEl {
   set textContent(v) { this.kids = [{ text: String(v) }]; }
 
   get innerHTML() { return this.kids.map((k) => (k instanceof FakeEl ? serialize(k) : encode(k.text))).join(''); }
-  set innerHTML(html) { this.kids = []; parseInto(this, String(html)); }
+  set innerHTML(html) {
+    for (const k of this.kids) if (k instanceof FakeEl) k.parent = null; // old children are detached
+    this.kids = [];
+    parseInto(this, String(html));
+  }
 
   getAttribute(n) { return this.attrs.has(n) ? this.attrs.get(n) : null; }
   getBoundingClientRect() { return this.rect ?? { left: 0, top: 0 }; }
@@ -121,7 +125,14 @@ class FakeEl {
     this.attrs.delete('open');
     this.dispatch('close');
   }
-  focus() { this.focused = true; }
+  get isConnected() { let n = this; while (n.parent) n = n.parent; return n.tag === '#document'; }
+
+  // One focused element per document, as in the DOM. Focus on a detached element is not kept.
+  focus() {
+    if (focusedEl && focusedEl !== this) focusedEl.focused = false;
+    this.focused = true;
+    focusedEl = this;
+  }
 
   // Nearest ancestor-or-self matching a simple selector chain, as Element.closest does.
   closest(sel) {
@@ -210,8 +221,10 @@ function selectorAll(root, sel) {
   return out;
 }
 
+let focusedEl = null; // the element focus() last moved to, in the current fake document
+
 const FIXTURE = `<span id="conn"></span><div id="agents"></div>
-<div id="network"><div class="net-wrap"></div></div>
+<div id="network"><div class="net-wrap"></div></div><div id="plan"></div>
 <main id="board">${COLUMNS.map((c) => `<section class="column" data-column="${c}">`
   + `<h2>${c}</h2><span class="count">0</span><div class="cards"></div></section>`).join('')}</main>
 <dialog id="detail"><button type="button" class="detail-close">&times;</button><div class="detail-body"></div></dialog>`;
@@ -224,7 +237,7 @@ function makeDocument() {
     getElementById: (id) => root.querySelector(`#${id}`),
     querySelector: (s) => root.querySelector(s),
     querySelectorAll: (s) => root.querySelectorAll(s),
-    get activeElement() { return root.querySelectorAll('#board .card').find((c) => c.focused) ?? null; },
+    get activeElement() { return focusedEl && focusedEl.isConnected ? focusedEl : null; },
     createElement: (tag) => new FakeEl(tag),
   };
 }
@@ -316,6 +329,7 @@ async function boot({ hash = '' } = {}) {
   sources = [];
   reduceMotion = true;
   winListeners.clear();
+  focusedEl = null;
   globalThis.window.location = { hash };
   globalThis.document = makeDocument();
   await import(`../web/app.js?case=${++caseNo}`);
@@ -1091,4 +1105,105 @@ test('a 15s tick keeps focus in the open dialog: the focused control is not re-r
   assert.equal(dlg.querySelector('.detail-close'), btn, 'the same control is still in the dialog');
   assert.equal(btn.focused, true, 'focus stays on the control');
   assert.equal(dlg.querySelector('.detail-history time').textContent, '5m');
+});
+
+// ---- task details dialog: focus during live updates and return on close ---------------------
+
+const USAGE = (task) => ({
+  event: { type: 'usage', ts: '2026-11-30T11:05:00.000Z', id: task.id },
+  task,
+  agents: {},
+});
+
+test('a usage event that leaves the dialog output unchanged does not re-render the dialog body', async () => {
+  const task = T({ id: 't1', goal: 'Alpha goal', fromTask: 't0' });
+  const { doc } = await bootWithOpenTask([task]);
+  clickEl(cardById(doc, 't1'));
+  const dlg = dialogOf(doc);
+  const detail = dlg.querySelector('.detail');
+  const btn = dlg.querySelector('.detail-parent');
+  btn.focus();
+
+  send(sources[0], 'task', USAGE(task));
+
+  assert.equal(dlg.querySelector('.detail'), detail, 'the dialog body was not written again');
+  assert.equal(doc.activeElement, btn, 'focus stays on the same control');
+});
+
+test('a change in the dialog output keeps focus on the matching control', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', fromTask: 't0' })]);
+  clickEl(cardById(doc, 't1'));
+  const dlg = dialogOf(doc);
+  const parent = dlg.querySelector('.detail-parent');
+  parent.focus();
+
+  send(sources[0], 'task', USAGE(T({ id: 't1', fromTask: 't0', usage: { total: 1500, input: 1000, output: 500 } })));
+
+  const after = dlg.querySelector('.detail-parent');
+  assert.notEqual(after, parent, 'the dialog was re-rendered');
+  assert.match(dlg.textContent, /Tokens1,500/, 'the new token count is shown');
+  assert.equal(doc.activeElement, after, 'focus moved to the new parent button');
+});
+
+test('when the focused control is gone after a change, focus goes to the close button', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1', fromTask: 't0' })]);
+  clickEl(cardById(doc, 't1'));
+  const dlg = dialogOf(doc);
+  dlg.querySelector('.detail-parent').focus();
+
+  // No parent now: the button's data-open is empty, so no control matches it.
+  send(sources[0], 'task', USAGE(T({ id: 't1', fromTask: null, usage: { total: 10, input: 5, output: 5 } })));
+
+  assert.equal(doc.activeElement, dlg.querySelector('.detail-close'));
+});
+
+test('closing a dialog opened from a plan row focuses that row button', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1' })]);
+  const row = doc.createElement('button');
+  row.classList.add('plan-root');
+  row.dataset.open = 't1';
+  doc.getElementById('plan').insertBefore(row, null);
+
+  row.focus();
+  clickEl(row);
+  const dlg = dialogOf(doc);
+  assert.equal(dlg.open, true);
+  clickEl(dlg.querySelector('.detail-close'));
+
+  assert.equal(doc.activeElement, row, 'focus returns to the plan row');
+  assert.equal(cardById(doc, 't1').focused, false, 'the card is not focused');
+});
+
+test('when the opener was removed, closing focuses the task card', async () => {
+  const { doc } = await bootWithOpenTask([T({ id: 't1' })]);
+  const row = doc.createElement('button');
+  row.classList.add('plan-root');
+  row.dataset.open = 't1';
+  doc.getElementById('plan').insertBefore(row, null);
+
+  row.focus();
+  clickEl(row);
+  row.remove();
+  const dlg = dialogOf(doc);
+  clickEl(dlg.querySelector('.detail-close'));
+
+  assert.equal(doc.activeElement, cardById(doc, 't1'));
+});
+
+test('opening another task from the open dialog keeps the first opener for the close', async () => {
+  const { doc } = await bootWithOpenTask([
+    T({ id: 't1', goal: 'Parent goal' }),
+    T({ id: 't2', goal: 'Child goal', fromTask: 't1' }),
+  ]);
+  const card = cardById(doc, 't2');
+  card.focus();
+  clickEl(card);
+  const dlg = dialogOf(doc);
+  const parent = dlg.querySelector('.detail-parent');
+  parent.focus();
+  clickEl(parent);
+  assert.equal(goalIn(doc), 'Parent goal');
+
+  clickEl(dlg.querySelector('.detail-close'));
+  assert.equal(doc.activeElement, cardById(doc, 't2'), 'focus returns to the card that opened the dialog');
 });
