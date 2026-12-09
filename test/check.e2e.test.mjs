@@ -18,7 +18,7 @@ const EXTRA = 'UNKNOWN-FIELD-e2e-4f7e';
 // The exact whitelist of keys a board task may hold (src/board.mjs taskFromBroker).
 const TASK_KEYS = [
   'agent', 'column', 'check', 'createdAt', 'error', 'files', 'from', 'fromTask', 'goal',
-  'history', 'id', 'open', 'repo', 'result', 'role', 'status', 'updatedAt',
+  'history', 'id', 'open', 'repo', 'result', 'role', 'status', 'updatedAt', 'usage',
 ].sort();
 
 const line = (obj) => `${JSON.stringify(obj)}\n`;

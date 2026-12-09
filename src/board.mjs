@@ -20,6 +20,7 @@ function sanitizeBoard(state) {
 }
 
 // Whitelisted copy of a broker task. token, context and unknown fields are dropped.
+// usage is not a broker field: it starts null and only a 'usage' event fills it.
 function taskFromBroker(t, ts) {
   return {
     id: t.id,
@@ -31,6 +32,7 @@ function taskFromBroker(t, ts) {
     from: str(t.from),
     fromTask: str(t.fromTask),
     check: str(t.check),
+    usage: null,
     column: 'assigned',
     status: null,
     result: null,
@@ -63,13 +65,33 @@ function transition(state, task, patch, ts, freeAgent) {
 const NOOP = (state) => ({ state, task: null });
 const TERMINAL = new Set(['done', 'blocked', 'cancelled']);
 
+// Token counts: the four sent fields, each a safe non-negative integer, plus their total.
+const USAGE_SENT = ['input', 'cacheWrite', 'cacheRead', 'output'];
+const USAGE_KEYS = [...USAGE_SENT, 'total'];
+const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
+
+// Returns a fresh {input,cacheWrite,cacheRead,output,total}, or null. Extra keys are never copied.
+function sanitizeUsage(u) {
+  if (!isObject(u)) return null;
+  const out = {};
+  for (const k of USAGE_SENT) {
+    if (!isCount(u[k])) return null;
+    out[k] = u[k];
+  }
+  const total = out.input + out.cacheWrite + out.cacheRead + out.output;
+  if (!Number.isSafeInteger(total)) return null;
+  out.total = total;
+  return out;
+}
+
 export function applyEvent(state, event) {
   const board = sanitizeBoard(state);
   if (!isObject(event) || typeof event.type !== 'string') return NOOP(board);
   const ts = typeof event.ts === 'string' ? event.ts : null;
 
   // Terminal tasks (done, blocked, cancelled) take no further events.
-  if (event.type !== 'assigned' && isKey(event.id) && hasOwn(board.tasks, event.id)
+  // Exception: usage, since the final token count can arrive after 'finished'.
+  if (event.type !== 'assigned' && event.type !== 'usage' && isKey(event.id) && hasOwn(board.tasks, event.id)
       && TERMINAL.has(board.tasks[event.id].column)) {
     return NOOP(board);
   }
@@ -116,6 +138,21 @@ export function applyEvent(state, event) {
     case 'cancelled': {
       if (!isKey(event.id) || !hasOwn(board.tasks, event.id)) return NOOP(board);
       return transition(board, board.tasks[event.id], { column: 'cancelled' }, ts, true);
+    }
+
+    case 'usage': {
+      // Sets only usage on a known task. column, history, updatedAt and agents stay as they are.
+      if (!isKey(event.id) || !hasOwn(board.tasks, event.id)) return NOOP(board);
+      const usage = sanitizeUsage(event.usage);
+      if (!usage) return NOOP(board);
+      const task = board.tasks[event.id];
+      const prev = task.usage;
+      if (prev && USAGE_KEYS.every((k) => prev[k] === usage[k])) return NOOP(board);
+      const next = { ...task, usage };
+      return {
+        state: { tasks: { ...board.tasks, [task.id]: next }, agents: board.agents },
+        task: next,
+      };
     }
 
     default:
