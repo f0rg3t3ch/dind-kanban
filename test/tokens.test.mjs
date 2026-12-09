@@ -26,7 +26,7 @@ test('stat cards: exact structure, order and values', () => {
     + '<div class="tok-card" data-kind="cacheWrite"><span class="tok-label">Cache write</span><span class="tok-value" title="500 tokens">500</span></div>'
     + '<div class="tok-card" data-kind="cacheRead"><span class="tok-label">Cache read</span><span class="tok-value" title="1,500 tokens">1.5k</span></div>'
     + '<div class="tok-card" data-kind="output"><span class="tok-label">Output</span><span class="tok-value" title="250 tokens">250</span></div>'
-    + '<div class="tok-card" data-kind="fromCache"><span class="tok-label">From cache</span><span class="tok-value">50%</span><span class="tok-note">1.5k of 3k input tokens</span></div>'
+    + '<div class="tok-card" data-kind="fromCache"><span class="tok-label">From cache</span><span class="tok-value" title="1,500 of 3,000 input-side tokens">50%</span><span class="tok-note">1.5k of 3k input-side tokens were cache reads</span></div>'
     + '</div>');
   assert.equal((html.match(/data-kind="/g) || []).length, 6);
 });
@@ -38,7 +38,7 @@ test('per-agent table: exact structure with only agents that have tokens', () =>
     + '<thead><tr><th scope="col">Agent</th><th scope="col">Role</th>'
     + '<th scope="col" class="num">Tasks</th><th scope="col" class="num">Input</th><th scope="col" class="num">Cache write</th>'
     + '<th scope="col" class="num">Cache read</th><th scope="col" class="num">Output</th><th scope="col" class="num">Total</th>'
-    + '<th scope="col" class="num">From cache</th></tr></thead>'
+    + '<th scope="col" class="num" title="Cache read ÷ (input + cache write + cache read)">From cache</th></tr></thead>'
     + '<tbody><tr data-agent="alpha"><th scope="row">alpha</th><td><span class="role">backend-agent</span></td>'
     + '<td class="num">2</td><td class="num">1,000</td><td class="num">500</td><td class="num">1,500</td>'
     + '<td class="num">250</td><td class="num">3,250</td><td class="num">50%</td></tr></tbody>'
@@ -58,7 +58,7 @@ test('agent with no role renders an empty role cell', () => {
 test('from cache rounds to a whole percent (half rounds up)', () => {
   const pct = (cacheRead, input) => {
     const html = renderTokens({ total: usage({ input, cacheRead, total: input + cacheRead }), agents: [] });
-    return html.match(/data-kind="fromCache"><span class="tok-label">From cache<\/span><span class="tok-value">([^<]*)<\/span>/)[1];
+    return html.match(/data-kind="fromCache"><span class="tok-label">From cache<\/span><span class="tok-value"[^>]*>([^<]*)<\/span>/)[1];
   };
   assert.equal(pct(1, 2), '33%');
   assert.equal(pct(2, 1), '67%');
@@ -69,14 +69,29 @@ test('from cache rounds to a whole percent (half rounds up)', () => {
 
 test('from cache uses input + cacheWrite + cacheRead as the denominator', () => {
   const html = renderTokens({ total: usage({ input: 100, cacheWrite: 100, cacheRead: 200, total: 400 }), agents: [] });
-  assert.ok(html.includes('<span class="tok-value">50%</span><span class="tok-note">200 of 400 input tokens</span>'));
+  assert.ok(html.includes('<span class="tok-value" title="200 of 400 input-side tokens">50%</span><span class="tok-note">200 of 400 input-side tokens were cache reads</span>'));
 });
 
-test('from cache shows an em dash when there is no input at all', () => {
+test('from cache note and value title name the input-side denominator explicitly', () => {
+  const html = renderTokens({ total: usage({ input: 1000, cacheWrite: 500, cacheRead: 1500, total: 3250 }), agents: [] });
+  assert.ok(html.includes('<span class="tok-value" title="1,500 of 3,000 input-side tokens">50%</span>'));
+  assert.ok(html.includes('<span class="tok-note">1.5k of 3k input-side tokens were cache reads</span>'));
+  assert.ok(!html.includes('input tokens</span>'));
+});
+
+test('from cache with no input says "No input yet" and has no value title', () => {
   const html = renderTokens({ total: usage({ output: 40, total: 40 }), agents: [{ agent: 'a', role: 'r', ...usage({ output: 40, total: 40 }) }] });
-  assert.ok(html.includes('<span class="tok-value">—</span><span class="tok-note">0 of 0 input tokens</span>'));
+  assert.ok(html.includes('<span class="tok-value">—</span><span class="tok-note">No input yet</span>'));
+  assert.ok(!html.includes('input-side tokens'));
+  assert.ok(!/<span class="tok-value" title="[^"]*">—</.test(html));
   assert.ok(html.includes('<td class="num">—</td>'));
   assert.equal((html.match(/—/g) || []).length, 3); // card, agent row, footer
+});
+
+test('From cache table header carries the formula as its title', () => {
+  const html = renderTokens(summary);
+  assert.ok(html.includes('<th scope="col" class="num" title="Cache read ÷ (input + cache write + cache read)">From cache</th>'));
+  assert.equal((html.match(/<th scope="col" class="num" title=/g) || []).length, 1);
 });
 
 test('empty state: no agents, or no agent with tokens, shows the message instead of the table', () => {
