@@ -89,9 +89,43 @@ test('renderAgent idle vs busy', () => {
   );
   assert.equal(
     renderAgent('a1', { goal: '<b>go</b>' }),
-    '<div class="agent" data-busy="true"><span class="agent-name">a1</span><span class="agent-task">&lt;b&gt;go&lt;/b&gt;</span></div>',
+    '<div class="agent" data-busy="true"><span class="agent-name">a1</span><span class="agent-task" title="&lt;b&gt;go&lt;/b&gt;">&lt;b&gt;go&lt;/b&gt;</span></div>',
   );
   assert.match(renderAgent('<x>', null), /<span class="agent-name">&lt;x&gt;<\/span>/);
+});
+
+test('renderAgent: role badge sits between name and goal, with data-role', () => {
+  assert.equal(
+    renderAgent('a1', { role: 'backend-agent', goal: 'build it' }),
+    '<div class="agent" data-busy="true" data-role="backend-agent"><span class="agent-name">a1</span>'
+      + '<span class="role" title="backend-agent">backend-agent</span>'
+      + '<span class="agent-task" title="build it">build it</span></div>',
+  );
+});
+
+test('renderAgent: busy without role has no data-role and no .role span; goal kept', () => {
+  assert.equal(
+    renderAgent('a1', { goal: 'build it' }),
+    '<div class="agent" data-busy="true"><span class="agent-name">a1</span>'
+      + '<span class="agent-task" title="build it">build it</span></div>',
+  );
+  assert.equal(renderAgent('a1', { role: '', goal: 'g' }).includes('role'), false);
+});
+
+test('renderAgent: idle has no role even if one is given elsewhere', () => {
+  assert.equal(
+    renderAgent('a1', undefined),
+    '<div class="agent" data-busy="false"><span class="agent-name">a1</span><span class="agent-task">idle</span></div>',
+  );
+  assert.ok(!renderAgent('a1', null).includes('role'));
+});
+
+test('renderAgent: role and goal with <script>, quotes and & are escaped in text and attributes', () => {
+  const html = renderAgent('a1', { role: '<script>"\'&', goal: '<script>"\'&' });
+  assert.ok(!html.includes('<script'));
+  assert.ok(html.includes('data-role="&lt;script&gt;&quot;&#39;&amp;"'));
+  assert.ok(html.includes('<span class="role" title="&lt;script&gt;&quot;&#39;&amp;">&lt;script&gt;&quot;&#39;&amp;</span>'));
+  assert.ok(html.includes('<span class="agent-task" title="&lt;script&gt;&quot;&#39;&amp;">&lt;script&gt;&quot;&#39;&amp;</span>'));
 });
 
 test('columnOf filters by column and sorts newest updatedAt first', () => {
@@ -191,7 +225,7 @@ test('renderCard sub class needs a truthy fromTask; 0 and empty string are plain
 test('renderAgent: empty task object is busy with empty text; names escaped', () => {
   assert.equal(
     renderAgent('a1', {}),
-    '<div class="agent" data-busy="true"><span class="agent-name">a1</span><span class="agent-task"></span></div>',
+    '<div class="agent" data-busy="true"><span class="agent-name">a1</span><span class="agent-task" title=""></span></div>',
   );
   const html = renderAgent('"><script>x</script>', { goal: "' onfocus='x" });
   assert.ok(!html.includes('<script'));
