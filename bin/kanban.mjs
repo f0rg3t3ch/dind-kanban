@@ -17,6 +17,7 @@ Environment:
   KANBAN_PORT        listen port, integer 1-65535 (default 7100)
   KANBAN_EVENTS      path to events.jsonl (default /stack/state/assign/events.jsonl)
   KANBAN_ASSIGN_DIR  assign dir holding open-task records (default: dirname of KANBAN_EVENTS)
+  KANBAN_USAGE_DIR   dir of agent transcripts for token counts: <dir>/<agent>/<project>/*.jsonl (default: off)
 
 Options:
   --demo             use a temp events file and an empty assign dir, and run the
@@ -87,7 +88,11 @@ if (demo) {
 const { createKanban } = await import('../src/server.mjs');
 const demoBroker = demo ? await import('../scripts/demo.mjs') : null;
 
-const k = createKanban({ eventsPath, assignDir, webDir });
+// Token usage is off unless KANBAN_USAGE_DIR is set; --demo never reads it.
+const usageEnv = process.env.KANBAN_USAGE_DIR;
+const usageDir = !demo && typeof usageEnv === 'string' && usageEnv !== '' ? usageEnv : undefined;
+
+const k = createKanban({ eventsPath, assignDir, webDir, usageDir });
 
 k.server.on('error', (err) => {
   console.error(`kanban: cannot listen on ${host}:${port}: ${err.message}`);
