@@ -30,7 +30,7 @@ const fromCacheText = (x) => {
 };
 
 const card = (kind, label, n) =>
-  `<div class="tok-card" data-kind="${escapeHtml(kind)}">`
+  `<div class="tok-card" data-kind="${escapeHtml(kind)}" role="group" aria-label="${escapeHtml(`${label}: ${tokenLabel(n)}`)}">`
   + `<span class="tok-label">${escapeHtml(label)}</span>`
   + `<span class="tok-value" title="${escapeHtml(tokenLabel(n))}">${escapeHtml(formatTokens(n))}</span>`
   + '</div>';
@@ -38,11 +38,14 @@ const card = (kind, label, n) =>
 const fromCacheCard = (x) => {
   const d = inputSide(x);
   const hasInput = d > 0;
-  const title = hasInput ? ` title="${escapeHtml(`${groupDigits(x.cacheRead)} of ${groupDigits(d)} input-side tokens`)}"` : '';
+  const title = hasInput ? ` title="${escapeHtml(`${groupDigits(x.cacheRead)} of ${groupDigits(d)} tokens sent to the model`)}"` : '';
   const note = hasInput
-    ? `${formatTokens(x.cacheRead)} of ${formatTokens(d)} input-side tokens were cache reads`
+    ? `${formatTokens(x.cacheRead)} of ${formatTokens(d)} tokens sent to the model came from cache`
     : 'No input yet';
-  return '<div class="tok-card" data-kind="fromCache">'
+  const aria = hasInput
+    ? `From cache: ${fromCacheText(x)} (${groupDigits(x.cacheRead)} of ${groupDigits(d)} tokens sent to the model)`
+    : 'From cache: no input yet';
+  return `<div class="tok-card" data-kind="fromCache" role="group" aria-label="${escapeHtml(aria)}">`
     + '<span class="tok-label">From cache</span>'
     + `<span class="tok-value"${title}>${escapeHtml(fromCacheText(x))}</span>`
     + `<span class="tok-note">${escapeHtml(note)}</span>`

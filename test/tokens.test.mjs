@@ -21,12 +21,12 @@ const cardsOf = (html) => {
 test('stat cards: exact structure, order and values', () => {
   const html = renderTokens(summary);
   assert.equal(cardsOf(html), '<div class="tok-cards">'
-    + '<div class="tok-card" data-kind="total"><span class="tok-label">Total</span><span class="tok-value" title="3,250 tokens">3.3k</span></div>'
-    + '<div class="tok-card" data-kind="input"><span class="tok-label">Input</span><span class="tok-value" title="1,000 tokens">1k</span></div>'
-    + '<div class="tok-card" data-kind="cacheWrite"><span class="tok-label">Cache write</span><span class="tok-value" title="500 tokens">500</span></div>'
-    + '<div class="tok-card" data-kind="cacheRead"><span class="tok-label">Cache read</span><span class="tok-value" title="1,500 tokens">1.5k</span></div>'
-    + '<div class="tok-card" data-kind="output"><span class="tok-label">Output</span><span class="tok-value" title="250 tokens">250</span></div>'
-    + '<div class="tok-card" data-kind="fromCache"><span class="tok-label">From cache</span><span class="tok-value" title="1,500 of 3,000 input-side tokens">50%</span><span class="tok-note">1.5k of 3k input-side tokens were cache reads</span></div>'
+    + '<div class="tok-card" data-kind="total" role="group" aria-label="Total: 3,250 tokens"><span class="tok-label">Total</span><span class="tok-value" title="3,250 tokens">3.3k</span></div>'
+    + '<div class="tok-card" data-kind="input" role="group" aria-label="Input: 1,000 tokens"><span class="tok-label">Input</span><span class="tok-value" title="1,000 tokens">1k</span></div>'
+    + '<div class="tok-card" data-kind="cacheWrite" role="group" aria-label="Cache write: 500 tokens"><span class="tok-label">Cache write</span><span class="tok-value" title="500 tokens">500</span></div>'
+    + '<div class="tok-card" data-kind="cacheRead" role="group" aria-label="Cache read: 1,500 tokens"><span class="tok-label">Cache read</span><span class="tok-value" title="1,500 tokens">1.5k</span></div>'
+    + '<div class="tok-card" data-kind="output" role="group" aria-label="Output: 250 tokens"><span class="tok-label">Output</span><span class="tok-value" title="250 tokens">250</span></div>'
+    + '<div class="tok-card" data-kind="fromCache" role="group" aria-label="From cache: 50% (1,500 of 3,000 tokens sent to the model)"><span class="tok-label">From cache</span><span class="tok-value" title="1,500 of 3,000 tokens sent to the model">50%</span><span class="tok-note">1.5k of 3k tokens sent to the model came from cache</span></div>'
     + '</div>');
   assert.equal((html.match(/data-kind="/g) || []).length, 6);
 });
@@ -58,7 +58,7 @@ test('agent with no role renders an empty role cell', () => {
 test('from cache rounds to a whole percent (half rounds up)', () => {
   const pct = (cacheRead, input) => {
     const html = renderTokens({ total: usage({ input, cacheRead, total: input + cacheRead }), agents: [] });
-    return html.match(/data-kind="fromCache"><span class="tok-label">From cache<\/span><span class="tok-value"[^>]*>([^<]*)<\/span>/)[1];
+    return html.match(/data-kind="fromCache"[^>]*><span class="tok-label">From cache<\/span><span class="tok-value"[^>]*>([^<]*)<\/span>/)[1];
   };
   assert.equal(pct(1, 2), '33%');
   assert.equal(pct(2, 1), '67%');
@@ -69,14 +69,43 @@ test('from cache rounds to a whole percent (half rounds up)', () => {
 
 test('from cache uses input + cacheWrite + cacheRead as the denominator', () => {
   const html = renderTokens({ total: usage({ input: 100, cacheWrite: 100, cacheRead: 200, total: 400 }), agents: [] });
-  assert.ok(html.includes('<span class="tok-value" title="200 of 400 input-side tokens">50%</span><span class="tok-note">200 of 400 input-side tokens were cache reads</span>'));
+  assert.ok(html.includes('<span class="tok-value" title="200 of 400 tokens sent to the model">50%</span><span class="tok-note">200 of 400 tokens sent to the model came from cache</span>'));
 });
 
-test('from cache note and value title name the input-side denominator explicitly', () => {
+test('from cache note and value title say "tokens sent to the model", not jargon', () => {
   const html = renderTokens({ total: usage({ input: 1000, cacheWrite: 500, cacheRead: 1500, total: 3250 }), agents: [] });
-  assert.ok(html.includes('<span class="tok-value" title="1,500 of 3,000 input-side tokens">50%</span>'));
-  assert.ok(html.includes('<span class="tok-note">1.5k of 3k input-side tokens were cache reads</span>'));
-  assert.ok(!html.includes('input tokens</span>'));
+  assert.ok(html.includes('<span class="tok-value" title="1,500 of 3,000 tokens sent to the model">50%</span>'));
+  assert.ok(html.includes('<span class="tok-note">1.5k of 3k tokens sent to the model came from cache</span>'));
+  assert.ok(!html.includes('input-side'));
+  assert.ok(!html.includes('were cache reads'));
+});
+
+test('every stat card is a labelled group carrying the exact count', () => {
+  const html = renderTokens(summary);
+  const labels = [...html.matchAll(/<div class="tok-card" data-kind="\w+" role="group" aria-label="([^"]*)">/g)].map((m) => m[1]);
+  assert.deepEqual(labels, [
+    'Total: 3,250 tokens',
+    'Input: 1,000 tokens',
+    'Cache write: 500 tokens',
+    'Cache read: 1,500 tokens',
+    'Output: 250 tokens',
+    'From cache: 50% (1,500 of 3,000 tokens sent to the model)',
+  ]);
+  assert.equal((html.match(/role="group"/g) || []).length, 6);
+});
+
+test('from cache aria-label says "no input yet" when there is no input', () => {
+  const html = renderTokens({ total: usage({ output: 40, total: 40 }), agents: [] });
+  assert.ok(html.includes('<div class="tok-card" data-kind="fromCache" role="group" aria-label="From cache: no input yet">'));
+  assert.ok(!html.includes('sent to the model'));
+});
+
+test('aria-label values are escaped: no raw quotes, angle brackets or ampersands', () => {
+  const html = renderTokens({ total: usage({ input: 1234567, total: 1234567 }), agents: [] });
+  assert.ok(html.includes('aria-label="Input: 1,234,567 tokens"'));
+  for (const [, value] of html.matchAll(/aria-label="([^"]*)"/g)) {
+    assert.ok(!/[<>"&]/.test(value), `raw markup in aria-label: ${value}`);
+  }
 });
 
 test('from cache with no input says "No input yet" and has no value title', () => {
@@ -108,7 +137,7 @@ test('empty state: no agents, or no agent with tokens, shows the message instead
 test('missing, null and non-finite input is treated as zero', () => {
   const html = renderTokens({ total: { input: NaN, output: Infinity, total: null }, agents: [null, { agent: 'x', input: '5', total: -3 }] });
   assert.equal(html.slice(cardsOf(html).length), '<p class="tok-empty">No token usage yet</p>');
-  assert.ok(html.includes('data-kind="input"><span class="tok-label">Input</span><span class="tok-value" title="0 tokens">0</span>'));
+  assert.ok(html.includes('data-kind="input" role="group" aria-label="Input: 0 tokens"><span class="tok-label">Input</span><span class="tok-value" title="0 tokens">0</span>'));
   assert.equal(renderTokens(null), renderTokens({}));
   assert.equal(renderTokens(undefined), renderTokens({}));
   assert.equal(renderTokens({ total: usage({ total: 0 }), agents: 'nope' }), renderTokens({}));
